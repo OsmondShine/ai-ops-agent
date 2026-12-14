@@ -1,0 +1,135 @@
+name: aiops-local
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    container_name: aiops-prometheus
+    # 以宿主用户身份运行，避免 APFS 外接卷上的写入权限问题
+    user: "501:20"
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - /Volumes/AIOpsData/prometheus-data:/prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=30d
+      - --storage.tsdb.retention.size=20GB
+      - --web.enable-lifecycle
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+  elasticsearch:
+    image: elasticsearch:8.15.3
+    container_name: aiops-es
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - xpack.security.http.ssl.enabled=false
+      - xpack.ml.enabled=false
+      - ES_JAVA_OPTS=-Xms1g -Xmx1g
+      - bootstrap.memory_lock=true
+      # 数据目录是 Docker 绑定挂载，ES 探到的可用空间是 VM 磁盘而非外接卷，
+      # 会误判超过 90% 高水位导致分片无法分配，本地环境直接关闭磁盘水位检查
+      - cluster.routing.allocation.disk.threshold_enabled=false
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+      nofile:
+        soft: 65536
+        hard: 65536
+    ports:
+      - "9200:9200"
+    volumes:
+      - /Volumes/AIOpsData/es-data:/usr/share/elasticsearch/data
+    restart: unless-stopped
+
+  # ===== Kibana：Elasticsearch 的可视化前端 =====
+  # 版本必须与 elasticsearch 严格一致，8.15.3 对 8.15.3
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.15.3
+    container_name: aiops-kibana
+    environment:
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+      # ES 侧已关闭 xpack.security，Kibana 同步关闭，否则会卡在登录页
+      - XPACK_SECURITY_ENABLED=false
+      # 关闭安全后仍需要一个持久化加密密钥，否则保存对象会报错
+      - XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY=aiops-local-dev-kibana-key-32bytes!
+      - SERVER_PUBLICBASEURL=http://localhost:5601
+      - TELEMETRY_OPTIN=false
+      # 默认堆会吃到 1.4GB，本地环境压到 1GB
+      - NODE_OPTIONS=--max-old-space-size=1024
+      - I18N_LOCALE=zh-CN
+    ports:
+      - "5601:5601"
+    depends_on:
+      - elasticsearch
+    restart: unless-stopped
+
+  # ===== Filebeat：把 order-standalone 的日志搬进 ES =====
+  # 直接读宿主机日志目录（bind mount），不改应用代码、不改日志格式就能接入。
+  # 相比让应用直连 ES 写日志：应用挂掉/ES 挂掉时都不会互相拖累，
+  # 而且 Filebeat 的 registry 会记住读到哪，进程重启不会重复也不会漏。
+  #
+  # 版本锁 7.17：8.x 强制 data stream，传统索引模式在 8.15 已不可用，
+  # 见 filebeat.yml 顶部说明。
+  #
+  # ⚠️ 这个容器默认不启动（profiles: ["manual"]）。
+  # 原因：宿主机上已经有一个 Filebeat 在跑（/Users/xieliang/opt/filebeat-order.yml，
+  # 由 /Users/xieliang/opt/filebeat-order.sh 管理），采的是同一批日志文件、
+  # 写的是同一批 ES 索引。两个 Filebeat 同时跑会写入重复文档。
+  # 宿主机版功能更全（多一路 console.log 的 JVM 日志），且不受 Docker 外接卷
+  # 挂载状态影响，所以宿主机版是唯一权威实例。
+  # 需要临时用容器版跑（比如宿主机版出故障）时：
+  #     docker compose --profile manual up -d filebeat
+  filebeat:
+    profiles: ["manual"]
+    image: docker.elastic.co/beats/filebeat:7.17.28
+    container_name: aiops-filebeat
+    # 必须 root：宿主机日志文件属主是 501，容器内默认 filebeat 用户读不到
+    user: root
+    # 挂载进来的 filebeat.yml 属主是宿主用户，严格权限检查会直接拒绝启动
+    command: ["--strict.perms=false"]
+    volumes:
+      - ./filebeat/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
+      # order-standalone 的日志目录，只读挂载，防止误删业务日志
+      - /Users/xieliang/work/code/order-standalone/logs:/logs:ro
+      # registry（读取位点）放命名卷，不放外接盘：
+      # 外接盘掉盘后 remount 成只读，Filebeat 写 registry 失败会直接退出
+      - filebeat-data:/usr/share/filebeat/data
+    depends_on:
+      - elasticsearch
+    restart: unless-stopped
+
+  # ===== Grafana：Prometheus 的可视化前端 =====
+  grafana:
+    image: grafana/grafana:11.3.0
+    container_name: aiops-grafana
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_ANALYTICS_REPORTING_ENABLED=false
+      - GF_ANALYTICS_CHECK_FOR_UPDATES=false
+      # 本地环境免登录，直接进面板
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Admin
+      - GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/var/lib/grafana/dashboards/aiops-overview.json
+    ports:
+      - "3000:3000"
+    volumes:
+      - /Volumes/AIOpsData/grafana-data:/var/lib/grafana
+      # 数据源与面板通过 provisioning 自动加载，容器重建后不用手动配
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
+volumes:
+  # 命名卷由 Docker 管理，随 Docker Desktop 启动自动恢复，不受外接盘挂载状态影响
+  filebeat-data:
+

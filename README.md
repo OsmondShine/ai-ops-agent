@@ -1,2 +1,239 @@
-# ai-ops-agent
-AI智能运维诊断系统
+# AI Ops Agent — Runtime MVP
+
+一个只读的智能运维 Agent Maven 项目，演示以下核心链路：
+
+- `AgentExecutor`：组织用户任务，并通过 Spring AI `ChatClient` 启动工具调用循环。
+- `ToolRegistry`：注册和发现 `AgentTool`。
+- `ToolExecutor`：统一执行权限、风险等级、超时、线程池和审计日志检查。
+- `PrometheusMetricsTool`：调用 Prometheus HTTP API 查询固定指标模板。
+- `ElasticsearchLogsTool`：调用 Elasticsearch Search API 查询日志（ELK 中的 Elasticsearch 接口）。
+- `KubernetesPodsTool`：通过 Kubernetes API 只读查询 Pods 和 Events。
+- `OpsAiTools`：Spring AI `@Tool` Facade，将模型生成的 Tool Call 转发给自建 `ToolExecutor`。
+
+> 当前版本只允许 `READ_ONLY` 工具。没有 Shell、任意 PromQL、任意 SQL 或 Kubernetes 写操作。
+
+## 1. 版本
+
+- Java 21
+- Spring Boot 4.2.0
+- Spring AI 2.1.0
+- Maven 3.6.3+
+
+Spring AI 2.1.x 要求 Spring Boot 4.2.x。项目依赖版本由 Spring AI BOM 管理。
+
+## 2. 目录结构
+
+```text
+src/main/java/com/example/aiops
+├── agent               # AgentExecutor、请求与响应 DTO
+├── config              # RestClient 与线程池配置
+├── context             # 工具执行上下文、调用者上下文 Provider
+├── controller          # HTTP API
+├── tool                # ToolRegistry、ToolExecutor、工具契约和 Spring AI Facade
+│   └── impl            # Prometheus / Elasticsearch / Kubernetes 工具
+└── util                # Map 解析辅助类
+```
+
+## 3. 配置环境变量
+
+至少准备以下外部系统：
+
+- Prometheus：启用 Prometheus HTTP API。
+- Elasticsearch：可访问的日志索引和只读账号。
+- Kubernetes：具备只读 RBAC 权限的 ServiceAccount Token。
+- 一个支持 Tool Calling 的模型或 OpenAI-compatible LLM Gateway。
+
+示例：
+
+```bash
+export LLM_GATEWAY_BASE_URL="https://api.openai.com"
+export LLM_API_KEY="替换为你的模型网关 API Key"
+export LLM_MODEL="gpt-4o-mini"
+
+export PROMETHEUS_URL="http://localhost:9090"
+export PROMETHEUS_SERVICE_LABEL="application"
+
+export ELASTICSEARCH_URL="http://localhost:9200"
+export ELASTICSEARCH_INDEX_PATTERN="logs-*"
+# 可选：二选一，API Key 或 Basic Auth
+export ELASTICSEARCH_API_KEY=""
+export ELASTICSEARCH_USERNAME=""
+export ELASTICSEARCH_PASSWORD=""
+
+export KUBERNETES_API_URL="https://your-kubernetes-api:6443"
+export KUBERNETES_TOKEN_FILE="/path/to/read-only-service-account-token"
+export KUBERNETES_CA_FILE="/path/to/kubernetes/ca.crt"
+export KUBERNETES_ALLOWED_NAMESPACES="default,staging"
+
+export OPS_TENANT_ID="demo-tenant"
+export OPS_USER_ID="local-developer"
+export OPS_ENVIRONMENT="dev"
+export OPS_PERMISSIONS="OPS_METRICS_READ,OPS_LOGS_READ,OPS_K8S_READ"
+export OPS_ALLOWED_SERVICES="gateway,auth-service,video-list"
+# 多租户数据源具备标签时启用：
+export PROMETHEUS_TENANT_LABEL="tenant_id"
+export PROMETHEUS_ENVIRONMENT_LABEL="environment"
+export ELASTICSEARCH_TENANT_FIELD="tenant.id"
+export ELASTICSEARCH_ENVIRONMENT_FIELD="labels.environment"
+```
+
+如果 Elasticsearch 采用 Elastic API Key，`ELASTICSEARCH_API_KEY` 应为 Elasticsearch 要求的 Base64 编码 API Key 凭证，代码会按 `Authorization: ApiKey ...` 发送。
+
+Kubernetes Token 可通过 `KUBERNETES_BEARER_TOKEN` 直接注入，也可以通过 `KUBERNETES_TOKEN_FILE` 指向 ServiceAccount token 文件。CA 可通过 `KUBERNETES_CA_FILE` 指向 PEM 格式证书；默认路径为集群内 ServiceAccount 的 `ca.crt`。代码只将该 CA 加入 Kubernetes HTTP Client 的信任链，HTTPS 证书校验保持开启；不要为了省事在生产环境关闭 TLS 校验。
+
+## 4. 启动
+
+```bash
+mvn clean test
+mvn spring-boot:run
+```
+
+或者：
+
+```bash
+mvn clean package
+java -jar target/ai-ops-agent-0.1.0-SNAPSHOT.jar
+```
+
+检查健康状态：
+
+```bash
+curl http://localhost:8080/actuator/health
+curl http://localhost:8080/api/ops/tools
+```
+
+调用诊断 API：
+
+```bash
+curl -X POST http://localhost:8080/api/ops/agent/diagnose \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "serviceName": "gateway",
+    "question": "分析 gateway 最近半小时的错误率和延迟是否异常，结合日志与 Pod 状态分析可能原因。",
+    "lookbackMinutes": 30
+  }'
+```
+
+## 5. 关键执行链路
+
+```text
+POST /api/ops/agent/diagnose
+           |
+           v
+     AgentExecutor
+           |
+           | ChatClient.prompt().tools(OpsAiTools)
+           v
+    Spring AI ToolCallingAdvisor
+           |
+           | model returns ToolCall
+           v
+       OpsAiTools
+           |
+           v
+      ToolExecutor
+           |
+           +---- ToolRegistry.getRequired(name)
+           +---- READ_ONLY risk check
+           +---- permission check
+           +---- bounded executor + timeout
+           |
+           v
+     AgentTool.execute()
+           |
+           +---- Prometheus HTTP API
+           +---- Elasticsearch Search API
+           +---- Kubernetes API (GET only)
+           |
+           v
+       Tool result
+           |
+           v
+Spring AI appends Tool result and asks model again
+           |
+           v
+      final diagnosis
+```
+
+## 6. Prometheus 指标映射
+
+默认使用以下 Micrometer 常见指标名：
+
+- `http_server_requests_seconds_count`
+- `http_server_requests_seconds_bucket`
+- `jvm_memory_used_bytes`
+
+服务标签默认是 `application`。若你的 Prometheus 使用 `service`、`job` 或自定义标签，请通过 `PROMETHEUS_SERVICE_LABEL` 修改，并在 `PrometheusMetricsTool` 中按真实指标名调整查询模板。
+
+工具并不开放任意 PromQL。它只会执行代码内的固定查询模板，并对 serviceName 和 label 配置做格式校验。
+
+## 7. Elasticsearch 日志字段
+
+默认按如下字段查询：
+
+- `service.name`
+- `@timestamp`
+- `message`
+
+如实际索引字段不同，请修改 `ELASTICSEARCH_SERVICE_FIELD`、`ELASTICSEARCH_TIMESTAMP_FIELD`、`ELASTICSEARCH_MESSAGE_FIELD`。日志结果限制为最多 20 条，并对字段名中包含 password/token/secret/authorization/api_key 的值做基本脱敏。生产环境仍应在索引层和数据访问层实施更严格的字段级权限与脱敏。
+
+## 8. Kubernetes RBAC
+
+建议创建只读 ServiceAccount，至少授予目标 namespace 下 pods 和 events 的 `get/list` 权限。示例（按集群安全规范调整）：
+
+```yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ai-ops-reader
+  namespace: ops
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ai-ops-reader
+  namespace: default
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "events"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ai-ops-reader
+  namespace: default
+subjects:
+  - kind: ServiceAccount
+    name: ai-ops-reader
+    namespace: ops
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: ai-ops-reader
+```
+
+当前代码还会同时校验：`ops.kubernetes.allowed-namespaces` 和工具执行上下文中的 `allowedNamespaces`。服务指标和日志工具也会校验调用者的 `allowedServices`；如果配置了 Prometheus / Elasticsearch 的租户与环境字段，还会在数据源查询端附加租户过滤。生产环境应配置这些数据源字段或使用等价的数据源访问隔离，不能只依赖 Agent Prompt。Kubernetes API 的 RBAC 是最后一道服务端权限边界。
+
+## 9. 本地上下文与生产安全
+
+`LocalOpsCallerContextProvider` 仅用于本地开发，默认给 demo 用户一组只读权限，以及 `gateway,auth-service,video-list` 的服务范围。生产部署时：
+
+1. 激活 `production` profile。
+2. 实现新的 `OpsCallerContextProvider`，从 Spring Security `SecurityContext` / JWT claims 中解析真实 tenant、user、environment、permissions、namespace scope。
+3. 为 `production` profile 注册该 Provider Bean；不要直接信任客户端 Header 或请求体中的 tenantId / permissions。
+4. 对 Elasticsearch 账号和 Kubernetes ServiceAccount 实施最小权限。
+
+生产环境还应加上登录认证、租户级速率限制、任务持久化、审计表、密钥管理、调用结果脱敏和分布式任务队列。当前 MVP 的任务 ID 只是响应标识，还没有持久化任务状态与恢复机制。
+
+## 10. 下一步扩展
+
+1. 增加 MySQL 任务表和 Task Event 表，保存每轮 LLM/Tool 调用。
+2. 增加 Kafka 异步 Worker、任务租约、幂等键和断点恢复。
+3. 将历史故障案例接入 Elasticsearch Hybrid Search / Vector Search，形成 RAG。
+4. 增加审批服务，并把 WRITE / DESTRUCTIVE 工具与只读工具分开注册。
+5. 使用 Micrometer / OpenTelemetry 关联 Agent Task、LLM Call、Tool Call 和外部 HTTP Span。
+
+## 11. 重要说明
+
+本代码是可扩展的工程起点，不是生产就绪的自动运维系统。它实现了只读工具、执行前权限检查、工具超时以及 Spring AI 工具循环；尚未实现持久化任务状态、审批执行、RAG、分布式限流、OAuth2 登录和生产级审计存储。请先在测试环境接入真实的 Prometheus、Elasticsearch 和 Kubernetes，再考虑扩展写操作。

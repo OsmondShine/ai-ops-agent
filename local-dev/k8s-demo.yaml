@@ -1,0 +1,66 @@
+# 演示用工作负载：一个正常服务 + 一个故意故障的服务，给 Agent 提供可诊断的素材
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+  namespace: default
+  labels:
+    app: gateway
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: gateway
+  template:
+    metadata:
+      labels:
+        app: gateway
+    spec:
+      containers:
+        - name: gateway
+          image: nginx:alpine
+          ports:
+            - containerPort: 80
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway
+  namespace: default
+spec:
+  selector:
+    app: gateway
+  ports:
+    - port: 80
+      targetPort: 80
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: video-list
+  namespace: default
+  labels:
+    app: video-list
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: video-list
+  template:
+    metadata:
+      labels:
+        app: video-list
+    spec:
+      containers:
+        # 故意写一个不存在的 tag，制造 ImagePullBackOff，供 Agent 诊断
+        - name: video-list
+          image: nginx:does-not-exist-tag
+          ports:
+            - containerPort: 80

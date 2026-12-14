@@ -1,0 +1,14 @@
+apiVersion: 1
+
+# 面板提供方：扫描 dashboards 目录下的 JSON，改动后 10 秒内自动重新加载
+providers:
+  - name: aiops
+    orgId: 1
+    folder: AI Ops
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 10
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards
+      foldersFromFilesStructure: false

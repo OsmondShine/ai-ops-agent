@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  ai-ops-agent 日志配置
+
+  输出目标：
+    1. 控制台（开发时直接看）
+    2. ${LOG_DIR}/aiops-agent.log        全量日志，INFO 及以上
+    3. ${LOG_DIR}/aiops-agent-error.log  仅 ERROR，便于快速定位故障
+
+  日志目录由 ops.logging.dir 决定，默认环境变量 AIOPS_LOG_DIR，再默认 ./logs。
+  本地环境脚本会把它指向 /Volumes/AIOpsData/logs（外接盘，不占内置盘）。
+
+  滚动策略：单文件 50MB，按天归档并 gzip，保留 30 天，总量上限 2GB。
+-->
+<configuration scan="false">
+
+    <springProperty scope="context" name="LOG_DIR" source="ops.logging.dir" defaultValue="logs"/>
+    <springProperty scope="context" name="APP_NAME" source="spring.application.name" defaultValue="aiops-agent"/>
+
+    <!-- 日志格式：时间 级别 [线程] [任务ID] 类名 - 消息 -->
+    <property name="LOG_PATTERN"
+              value="%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] [%X{taskId:-no-task}] %logger{40} - %msg%n"/>
+    <property name="LOG_CHARSET" value="UTF-8"/>
+
+    <!-- ========== 控制台 ========== -->
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>${LOG_PATTERN}</pattern>
+            <charset>${LOG_CHARSET}</charset>
+        </encoder>
+    </appender>
+
+    <!-- ========== 全量文件 ========== -->
+    <appender name="FILE_ALL" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_DIR}/${APP_NAME}.log</file>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_DIR}/archive/${APP_NAME}.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>50MB</maxFileSize>
+            <maxHistory>30</maxHistory>
+            <totalSizeCap>2GB</totalSizeCap>
+            <cleanHistoryOnStart>false</cleanHistoryOnStart>
+        </rollingPolicy>
+        <encoder>
+            <pattern>${LOG_PATTERN}</pattern>
+            <charset>${LOG_CHARSET}</charset>
+        </encoder>
+    </appender>
+
+    <!-- ========== 仅 ERROR ========== -->
+    <appender name="FILE_ERROR" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_DIR}/${APP_NAME}-error.log</file>
+        <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
+            <level>ERROR</level>
+        </filter>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_DIR}/archive/${APP_NAME}-error.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>20MB</maxFileSize>
+            <maxHistory>60</maxHistory>
+            <totalSizeCap>500MB</totalSizeCap>
+        </rollingPolicy>
+        <encoder>
+            <pattern>${LOG_PATTERN}</pattern>
+            <charset>${LOG_CHARSET}</charset>
+        </encoder>
+    </appender>
+
+    <!--
+      异步包装：磁盘抖动（外接 USB 盘）不阻塞业务线程。
+      队列满时阻塞而非丢弃——运维审计日志丢一条，事后就说不清发生了什么。
+    -->
+    <appender name="ASYNC_ALL" class="ch.qos.logback.classic.AsyncAppender">
+        <queueSize>2048</queueSize>
+        <discardingThreshold>0</discardingThreshold>
+        <neverBlock>false</neverBlock>
+        <includeCallerData>false</includeCallerData>
+        <appender-ref ref="FILE_ALL"/>
+    </appender>
+
+    <appender name="ASYNC_ERROR" class="ch.qos.logback.classic.AsyncAppender">
+        <queueSize>512</queueSize>
+        <discardingThreshold>0</discardingThreshold>
+        <neverBlock>false</neverBlock>
+        <appender-ref ref="FILE_ERROR"/>
+    </appender>
+
+    <!-- ========== 包级日志级别 ========== -->
+    <!-- 业务代码：默认 INFO，需要看工具入参时把 DEBUG 打开 -->
+    <logger name="com.example.aiops" level="INFO"/>
+
+    <!-- 三方库压噪：这些包 INFO 会刷屏，且对排障没有增量信息 -->
+    <logger name="org.springframework.ai" level="INFO"/>
+    <logger name="org.springframework.web" level="INFO"/>
+    <logger name="org.springframework.boot.actuate" level="WARN"/>
+    <logger name="org.apache.catalina" level="INFO"/>
+    <logger name="com.openai" level="INFO"/>
+    <logger name="reactor.netty" level="WARN"/>
+    <logger name="org.apache.http" level="WARN"/>
+
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+        <appender-ref ref="ASYNC_ALL"/>
+        <appender-ref ref="ASYNC_ERROR"/>
+    </root>
+
+    <!-- dev profile：业务代码放开 DEBUG，便于本地看工具调用细节 -->
+    <springProfile name="dev">
+        <logger name="com.example.aiops" level="DEBUG"/>
+    </springProfile>
+</configuration>

@@ -1,0 +1,92 @@
+# ============================================================
+# Filebeat 7.17 采集 order-standalone（PID 25974）日志 → Elasticsearch
+#
+# 为什么用 7.17 而不是 8.15：
+# Filebeat 8.x 默认把日志写进 data stream（.ds-order-* 备份索引），
+# 且 setup.template.type=index 在 8.15 里已经无效，实测会报
+# "no matching index template found for data stream [order]" 直接断连。
+# 7.17 默认写普通索引，配置行为可预期，ES 8.15 向下兼容 7.x 客户端。
+#
+# 两路输入，两类索引：
+#   access-json.log  → order-access-*  结构化，一个请求一行
+#   access.log       → order-app-*     文本，含异常堆栈，multiline 合并
+# ============================================================
+
+filebeat.inputs:
+
+  # ---------- 1. 结构化访问日志 ----------
+  - type: log
+    enabled: true
+    paths:
+      - /logs/access-json.log
+    # 直接把 JSON 字段平铺到文档根，Kibana 里不用写 json.xxx 前缀
+    json.keys_under_root: true
+    # 允许我们自己的 @timestamp 覆盖采集时间，否则 ES 里看到的是采集时刻，
+    # 排查时延时会得出完全错误的结论
+    json.overwrite_keys: true
+    json.add_error_key: true
+    json.expand_keys: true
+    # service 是 ECS 标准字段，默认模板把它定义成 object。
+    # 塞字符串会直接 400：object mapping for [service] tried to parse field [service] as object。
+    # 必须写成嵌套对象，最终文档字段是 service.name，
+    # 与 ai-ops-agent 的 ops.elasticsearch.service-field=service.name 对齐。
+    fields:
+      service:
+        name: order-standalone
+      log_type: access
+      env: dev
+    fields_under_root: true
+
+  # ---------- 2. 应用日志（含异常堆栈）----------
+  - type: log
+    enabled: true
+    paths:
+      - /logs/access.log
+    # pattern 是 "2026-12-13 14:29:01.123 ..." 开头，
+    # 以日期开头的行 = 新日志；at com.xxx / Caused by: 这类行全部并到上一条
+    multiline.pattern: '^\d{4}-\d{2}-\d{2}'
+    multiline.negate: true
+    multiline.match: after
+    multiline.max_lines: 500
+    multiline.timeout: 5s
+    fields:
+      service:
+        name: order-standalone
+      log_type: app
+      env: dev
+    fields_under_root: true
+
+# ---------- 索引路由 ----------
+output.elasticsearch:
+  hosts: ["http://elasticsearch:9200"]
+  # ES 侧已关闭 xpack.security，不要配 username/password，否则 401
+  # log_type 来自上面的 fields_under_root，两路日志自动分流到不同索引
+  index: "order-%{[log_type]}-%{+yyyy.MM.dd}"
+
+# ---------- 模板与生命周期 ----------
+# 必须关 ILM。开着的话 Filebeat 会建 policy 并把索引名改成 filebeat-xxx，
+# 上面 index 配的名字会被直接无视。
+setup.ilm.enabled: false
+setup.template.name: "order"
+setup.template.pattern: "order-*"
+setup.template.overwrite: true
+setup.template.settings:
+  index.number_of_shards: 1
+  # 单节点 ES，副本设 0。不设的话每个索引都带一个 unassigned 副本，
+  # 集群永远 yellow，天天报警但其实是假故障。
+  index.number_of_replicas: 0
+
+# ---------- Filebeat 自身日志 ----------
+logging.level: info
+logging.to_files: true
+logging.files:
+  path: /usr/share/filebeat/logs
+  name: filebeat
+  keepfiles: 3
+  permissions: 0644
+
+# ---------- 采集队列 ----------
+queue.mem:
+  events: 4096
+  flush.min_events: 512
+  flush.timeout: 1s

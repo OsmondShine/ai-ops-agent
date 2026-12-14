@@ -1,0 +1,53 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    env: dev
+
+scrape_configs:
+  # 本机运行的 ai-ops-agent 自身指标（Spring Boot Actuator /actuator/prometheus）
+  # application 标签在抓取时注入，对应应用配置 PROMETHEUS_SERVICE_LABEL=application
+  - job_name: aiops-gateway
+    metrics_path: /actuator/prometheus
+    # 强制用 Prometheus 文本协议抓取：Actuator 对 OpenMetrics 的 Accept 协商会返回 406，
+    # 应用侧会转成 500，导致抓取失败
+    scrape_protocols: [PrometheusText0.0.4]
+    static_configs:
+      - targets: ['host.docker.internal:8080']
+        labels:
+          application: gateway
+          environment: dev
+
+  # 演示用：同一目标再打两个服务标签，便于验证 Agent 的服务范围校验
+  # 真实环境请替换为各自的抓取目标
+  - job_name: aiops-auth-service
+    metrics_path: /actuator/prometheus
+    scrape_protocols: [PrometheusText0.0.4]
+    static_configs:
+      - targets: ['host.docker.internal:8080']
+        labels:
+          application: auth-service
+          environment: dev
+
+  - job_name: aiops-video-list
+    metrics_path: /actuator/prometheus
+    scrape_protocols: [PrometheusText0.0.4]
+    static_configs:
+      - targets: ['host.docker.internal:8080']
+        labels:
+          application: video-list
+          environment: dev
+
+  # ===== order-standalone 业务服务（PID 25974，端口 28080）=====
+  # 注意这里故意不写 application 标签。
+  # 应用侧 MetricsConfig 已经通过 commonTags 打上 application=ticket-order，
+  # 如果 static_configs 再打一遍同名标签，Prometheus 会把指标里的那个改名成
+  # exported_application，导致所有按 application 过滤的 PromQL 全部查不到数据。
+  - job_name: ticket-order
+    metrics_path: /actuator/prometheus
+    scrape_protocols: [PrometheusText0.0.4]
+    static_configs:
+      - targets: ['host.docker.internal:28080']
+        labels:
+          environment: dev
+
