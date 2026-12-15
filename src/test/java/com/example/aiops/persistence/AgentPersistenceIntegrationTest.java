@@ -1,0 +1,171 @@
+package com.example.aiops.persistence;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.example.aiops.context.ToolExecutionContext;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.test.autoconfigure.jdbc.JdbcTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import tools.jackson.databind.json.JsonMapper;
+import org.testcontainers.containers.MySQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+@JdbcTest
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@Testcontainers(disabledWithoutDocker = true)
+@Import({
+        AgentRunPersistenceService.class,
+        AgentRunQueryService.class,
+        AgentPersistenceIntegrationTest.JacksonTestConfiguration.class
+})
+class AgentPersistenceIntegrationTest {
+
+    @Container
+    static final MySQLContainer MYSQL = new MySQLContainer("mysql:8.4")
+            .withDatabaseName("ai_ops_agent_test")
+            .withUsername("ai_ops_agent")
+            .withPassword("test-password");
+
+    @DynamicPropertySource
+    static void databaseProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", MYSQL::getJdbcUrl);
+        registry.add("spring.datasource.username", MYSQL::getUsername);
+        registry.add("spring.datasource.password", MYSQL::getPassword);
+        registry.add("spring.datasource.driver-class-name", MYSQL::getDriverClassName);
+        registry.add("spring.flyway.enabled", () -> true);
+        registry.add("spring.flyway.locations", () -> "classpath:db/migration");
+    }
+
+    @Autowired
+    private AgentRunPersistenceService persistenceService;
+
+    @Autowired
+    private AgentRunQueryService queryService;
+
+    @Test
+    void persistsSuccessfulRunStepsMessagesAndEvents() {
+        String runId = UUID.randomUUID().toString();
+        ToolExecutionContext caller = caller("tenant-a", "user-a");
+
+        persistenceService.createRun(runId, caller, "Diagnose gateway latency",
+                Map.of("serviceName", "gateway", "lookbackMinutes", 30));
+
+        AgentRunPersistenceService.StepRef llmStep =
+                persistenceService.startStep(runId, "LLM", "chat_completion",
+                        Map.of("promptChars", 512));
+        AgentRunPersistenceService.StepRef toolStep =
+                persistenceService.startStep(runId, "TOOL", "query_service_metrics",
+                        Map.of("serviceName", "gateway"));
+
+        persistenceService.completeStep(toolStep,
+                Map.of("resultKeys", 4, "resultType", "object"));
+        persistenceService.completeStep(llmStep,
+                Map.of("answerChars", 128, "empty", false));
+        persistenceService.completeRun(runId, "P95 latency is elevated.");
+
+        AgentRunDetailResponse detail =
+                queryService.getRunDetail(runId, caller.tenantId(), caller.userId());
+
+        assertThat(detail.runId()).isEqualTo(runId);
+        assertThat(detail.status()).isEqualTo("SUCCEEDED");
+        assertThat(detail.finalAnswer()).isEqualTo("P95 latency is elevated.");
+        assertThat(detail.totalToolCalls()).isEqualTo(1);
+        assertThat(detail.currentStep()).isEqualTo(2);
+        assertThat(detail.version()).isEqualTo(2);
+        assertThat(detail.request().get("serviceName").asText()).isEqualTo("gateway");
+
+        assertThat(detail.steps()).hasSize(2);
+        assertThat(detail.steps()).extracting(AgentRunStepResponse::stepNo)
+                .containsExactly(1, 2);
+        assertThat(detail.steps()).extracting(AgentRunStepResponse::status)
+                .containsExactly("SUCCEEDED", "SUCCEEDED");
+        assertThat(detail.steps().get(1).input().get("serviceName").asText())
+                .isEqualTo("gateway");
+
+        assertThat(detail.messages()).hasSize(2);
+        assertThat(detail.messages()).extracting(AgentRunMessageResponse::role)
+                .containsExactly("USER", "ASSISTANT");
+        assertThat(detail.messages().get(1).content())
+                .isEqualTo("P95 latency is elevated.");
+
+        assertThat(detail.events()).extracting(AgentRunEventResponse::eventType)
+                .contains("RUN_CREATED", "RUN_STARTED", "STEP_STARTED",
+                        "STEP_SUCCEEDED", "RUN_SUCCEEDED");
+        assertThat(detail.stepsTruncated()).isFalse();
+        assertThat(detail.messagesTruncated()).isFalse();
+        assertThat(detail.eventsTruncated()).isFalse();
+    }
+
+    @Test
+    void persistsFailedStepAndRunWithoutExposingInternalExceptionMessage() {
+        String runId = UUID.randomUUID().toString();
+        ToolExecutionContext caller = caller("tenant-a", "user-a");
+        persistenceService.createRun(runId, caller, "Diagnose JVM memory",
+                Map.of("serviceName", "gateway"));
+
+        AgentRunPersistenceService.StepRef toolStep =
+                persistenceService.startStep(runId, "TOOL", "search_service_logs",
+                        Map.of("logType", "jvm"));
+        persistenceService.failStep(toolStep, "SocketTimeoutException",
+                "Tool execution failed");
+        persistenceService.failRun(runId, "ToolExecutionException",
+                "Agent execution failed");
+
+        AgentRunDetailResponse detail =
+                queryService.getRunDetail(runId, caller.tenantId(), caller.userId());
+
+        assertThat(detail.status()).isEqualTo("FAILED");
+        assertThat(detail.errorCode()).isEqualTo("ToolExecutionException");
+        assertThat(detail.errorMessage()).isEqualTo("Agent execution failed");
+        assertThat(detail.steps()).singleElement().satisfies(step -> {
+            assertThat(step.status()).isEqualTo("FAILED");
+            assertThat(step.errorCode()).isEqualTo("SocketTimeoutException");
+            assertThat(step.errorMessage()).isEqualTo("Tool execution failed");
+        });
+        assertThat(detail.events()).extracting(AgentRunEventResponse::eventType)
+                .contains("STEP_FAILED", "RUN_FAILED");
+    }
+
+    @Test
+    void hidesRunsOwnedByAnotherUserOrTenantAsNotFound() {
+        String runId = UUID.randomUUID().toString();
+        ToolExecutionContext owner = caller("tenant-a", "user-a");
+        persistenceService.createRun(runId, owner, "Sensitive task", Map.of());
+
+        assertThatThrownBy(() -> queryService.getRunDetail(runId, "tenant-a", "user-b"))
+                .isInstanceOf(AgentRunNotFoundException.class);
+        assertThatThrownBy(() -> queryService.getRunDetail(runId, "tenant-b", "user-a"))
+                .isInstanceOf(AgentRunNotFoundException.class);
+    }
+
+    @Test
+    void rejectsMissingCallerIdentity() {
+        assertThatThrownBy(() -> queryService.getRunDetail("task-id", " ", "user-a"))
+                .isInstanceOf(SecurityException.class);
+    }
+
+    private ToolExecutionContext caller(String tenantId, String userId) {
+        return new ToolExecutionContext(
+                tenantId, userId, "test", Set.of("OPS_METRICS_READ"),
+                Set.of("default"), Set.of("gateway"), 30, "test-task");
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class JacksonTestConfiguration {
+        @Bean
+        JsonMapper testJsonMapper() {
+            return JsonMapper.builder().build();
+        }
+    }
+}
