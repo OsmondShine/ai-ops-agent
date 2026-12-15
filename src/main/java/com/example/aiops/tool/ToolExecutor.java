@@ -70,8 +70,13 @@ public class ToolExecutor {
         log.debug("Tool descriptor: name={}, timeoutMs={}, requiredPermissions={}",
                 toolName, descriptor.timeout().toMillis(), descriptor.requiredPermissions());
 
+        // Persist only argument metadata here. Tool arguments can contain search terms or
+        // operational identifiers that should not be copied into the durable execution log.
+        Map<String, Object> safeInput = Map.of(
+                "argumentNames", arguments.keySet().stream().sorted().toList(),
+                "argumentCount", arguments.size());
         StepRef step = persistenceService == null ? null
-                : persistenceService.startStep(context.taskId(), "TOOL", toolName, arguments);
+                : persistenceService.startStep(context.taskId(), "TOOL", toolName, safeInput);
         Instant startedAt = Instant.now();
         Map<String, String> mdc = OpsLogContext.snapshot();
 
