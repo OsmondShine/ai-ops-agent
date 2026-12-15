@@ -4,6 +4,17 @@ server:
 spring:
   application:
     name: ai-ops-agent
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3306/ai_ops_agent?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC}
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:10}
+      minimum-idle: ${DB_POOL_MIN_IDLE:2}
+      connection-timeout: 30000
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
   ai:
     chat:
       client:
@@ -12,7 +23,7 @@ spring:
     openai:
       # 可指向 OpenAI、LiteLLM、vLLM 或其他 OpenAI-compatible Gateway。
       base-url: ${LLM_GATEWAY_BASE_URL:https://api-inference.modelscope.cn/v1/}
-      api-key: ${LLM_API_KEY:ms-7655dc4a-e654-4c6d-8fb8-05f82f04a38c}
+      api-key: ${LLM_API_KEY:}
       timeout: 600s
       chat:
         model: ${LLM_MODEL:deepseek-ai/DeepSeek-V4-Pro-0813}
@@ -23,8 +34,6 @@ spring:
       limits:
         max-calls-per-tool-default: 4
         max-total-tool-calls: 8
-        on-limit-exceeded: THROW
-
 management:
   endpoints:
     web:
@@ -36,14 +45,10 @@ management:
         enabled: true
   metrics:
     distribution:
-      # 默认只有 _count/_sum/_max，没有 _bucket，P95 算不出来。
-      # 打开直方图后 http_server_requests_seconds_bucket 才有数据，Grafana 的 P95 面板才有意义。
       percentiles-histogram:
         http.server.requests: true
-      # 显式给 SLO 桶，避免默认桶过密导致序列膨胀
       slo:
         http.server.requests: 50ms,100ms,200ms,500ms,1s,3s,10s
-
 ops:
   agent:
     max-lookback-minutes: 120
@@ -51,11 +56,8 @@ ops:
   prometheus:
     base-url: ${PROMETHEUS_URL:http://localhost:9090}
     service-label: ${PROMETHEUS_SERVICE_LABEL:application}
-    # 多租户生产环境建议配置租户和环境标签，确保查询在数据源侧隔离。
     tenant-label: ${PROMETHEUS_TENANT_LABEL:}
     environment-label: ${PROMETHEUS_ENVIRONMENT_LABEL:}
-    # 这些指标名只是 Spring Boot / Micrometer 常见配置示例，
-    # 需要与你的 Prometheus 实际采集指标和标签保持一致。
     request-count-metric: ${PROMETHEUS_REQUEST_COUNT_METRIC:http_server_requests_seconds_count}
     request-bucket-metric: ${PROMETHEUS_REQUEST_BUCKET_METRIC:http_server_requests_seconds_bucket}
     heap-used-metric: ${PROMETHEUS_HEAP_USED_METRIC:jvm_memory_used_bytes}
@@ -77,18 +79,14 @@ ops:
     ca-file: ${KUBERNETES_CA_FILE:/var/run/secrets/kubernetes.io/serviceaccount/ca.crt}
     allowed-namespaces: ${KUBERNETES_ALLOWED_NAMESPACES:default}
   local-context:
-    # 仅用于本地开发。生产环境必须替换为 OAuth2/JWT SecurityContext 实现。
     tenant-id: ${OPS_TENANT_ID:demo-tenant}
     user-id: ${OPS_USER_ID:local-developer}
     environment: ${OPS_ENVIRONMENT:dev}
     permissions: ${OPS_PERMISSIONS:OPS_METRICS_READ,OPS_LOGS_READ,OPS_K8S_READ}
     allowed-namespaces: ${KUBERNETES_ALLOWED_NAMESPACES:default}
     allowed-services: ${OPS_ALLOWED_SERVICES:gateway,auth-service,video-list,ticket-order}
-
   logging:
-    # 日志目录。默认 ./logs（相对工作目录）；本地环境脚本会设为 /Volumes/AIOpsData/logs
     dir: ${AIOPS_LOG_DIR:logs}
-
 logging:
   level:
     com.example.aiops: INFO
