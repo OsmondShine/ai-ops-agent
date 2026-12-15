@@ -31,6 +31,7 @@ src/main/java/com/example/aiops
 ├── context             # 工具执行上下文、调用者上下文 Provider
 ├── controller          # HTTP API
 ├── tool                # ToolRegistry、ToolExecutor、工具契约和 Spring AI Facade
+├── persistence         # Agent Run / Step / Message / Event 持久化与查询
 │   └── impl            # Prometheus / Elasticsearch / Kubernetes 工具
 └── util                # Map 解析辅助类
 ```
@@ -96,7 +97,7 @@ Kubernetes Token 可通过 `KUBERNETES_BEARER_TOKEN` 直接注入，也可以通
 ## 4. 启动
 
 ```bash
-# 需要本机 Docker 可用：会启动一次性 MySQL 8 容器执行真实数据库集成测试
+# Docker 可用时会启动一次性 MySQL 8 容器执行集成测试；无 Docker 时该集成测试会跳过
 mvn clean verify
 
 # 启动应用
@@ -253,11 +254,11 @@ roleRef:
 
 ## 10. 下一步扩展
 
-1. 增加 MySQL 任务表和 Task Event 表，保存每轮 LLM/Tool 调用。
-2. 增加 Kafka 异步 Worker、任务租约、幂等键和断点恢复。
-3. 将历史故障案例接入 Elasticsearch Hybrid Search / Vector Search，形成 RAG。
-4. 增加审批服务，并把 WRITE / DESTRUCTIVE 工具与只读工具分开注册。
-5. 使用 Micrometer / OpenTelemetry 关联 Agent Task、LLM Call、Tool Call 和外部 HTTP Span。
+1. Iteration 2：将 Spring AI 自动 Tool Calling 替换为 User-Controlled Tool Calling loop，完整捕获每轮 LLM Message、Tool Call ID 和 Tool Result。
+2. Iteration 3：补齐任务状态机、查询列表、取消、重试、超时、崩溃恢复和幂等控制。
+3. Iteration 4：引入 MQ、Worker、Redis 协调和任务租约，实现分布式执行。
+4. 建设企业级 RAG，将历史故障案例接入 Elasticsearch Hybrid Search / Vector Search。
+5. 增加审批服务，并使用 Micrometer / OpenTelemetry 关联 Agent Run、LLM Call、Tool Call 和外部 HTTP Span。
 
 ## 11. 重要说明
 
