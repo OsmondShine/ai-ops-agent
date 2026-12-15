@@ -8,6 +8,7 @@ CREATE TABLE agent_run (
     status              VARCHAR(32)   NOT NULL,
     current_step        INT           NOT NULL DEFAULT 0,
     next_step_no        INT           NOT NULL DEFAULT 1,
+    next_message_no     INT           NOT NULL DEFAULT 1,
     max_steps           INT           NOT NULL DEFAULT 20,
     total_tokens        BIGINT        NOT NULL DEFAULT 0,
     total_tool_calls    INT           NOT NULL DEFAULT 0,
