@@ -1,13 +1,13 @@
 package com.example.aiops.persistence;
 
 import com.example.aiops.context.ToolExecutionContext;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Transactional persistence boundary for one synchronous Agent run.
@@ -17,11 +17,11 @@ import org.springframework.transaction.annotation.Transactional;
 public class AgentRunPersistenceService {
 
     private final JdbcTemplate jdbcTemplate;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper jsonMapper;
 
-    public AgentRunPersistenceService(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper) {
+    public AgentRunPersistenceService(JdbcTemplate jdbcTemplate, JsonMapper jsonMapper) {
         this.jdbcTemplate = jdbcTemplate;
-        this.objectMapper = objectMapper;
+        this.jsonMapper = jsonMapper;
     }
 
     @Transactional
@@ -152,8 +152,8 @@ public class AgentRunPersistenceService {
 
     private String toJson(Object value) {
         try {
-            return objectMapper.writeValueAsString(value == null ? Map.of() : value);
-        } catch (JsonProcessingException ex) {
+            return jsonMapper.writeValueAsString(value == null ? Map.of() : value);
+        } catch (JacksonException ex) {
             throw new IllegalArgumentException("Cannot serialize Agent persistence payload", ex);
         }
     }
