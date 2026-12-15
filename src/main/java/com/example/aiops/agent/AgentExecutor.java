@@ -96,10 +96,11 @@ public class AgentExecutor {
                 "question", request.question(),
                 "lookbackMinutes", lookback,
                 "environment", context.environment());
-        persistenceService.createRun(taskId, context, request.question(), requestSnapshot);
-
         StepRef llmStep = null;
+        boolean runCreated = false;
         try {
+            persistenceService.createRun(taskId, context, request.question(), requestSnapshot);
+            runCreated = true;
             llmStep = persistenceService.startStep(taskId, "LLM", "chat_completion",
                     Map.of("promptChars", userPrompt.length(), "modelInteraction", "spring-ai-auto-tool-calling"));
 
@@ -132,7 +133,9 @@ public class AgentExecutor {
             if (llmStep != null) {
                 persistenceService.failStep(llmStep, ex.getClass().getSimpleName(), "LLM execution failed");
             }
-            persistenceService.failRun(taskId, ex.getClass().getSimpleName(), "Agent execution failed");
+            if (runCreated) {
+                persistenceService.failRun(taskId, ex.getClass().getSimpleName(), "Agent execution failed");
+            }
             Duration elapsed = Duration.between(createdAt, Instant.now());
             log.error("Diagnose failed: taskId={}, service={}, elapsedMs={}, reason={}",
                     taskId, request.serviceName(), elapsed.toMillis(), ex.getClass().getSimpleName(), ex);
