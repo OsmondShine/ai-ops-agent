@@ -17,6 +17,7 @@
 - Java 21
 - Spring Boot 4.2.0
 - Spring AI 2.1.0
+- MySQL 8.0+
 - Maven 3.6.3+
 
 Spring AI 2.1.x 要求 Spring Boot 4.2.x。项目依赖版本由 Spring AI BOM 管理。
@@ -35,6 +36,17 @@ src/main/java/com/example/aiops
 ```
 
 ## 3. 配置环境变量
+
+任务持久化使用 Spring JDBC + MySQL + Flyway。首次启动会自动执行 `src/main/resources/db/migration` 下的数据库迁移。
+
+```bash
+export DB_URL="jdbc:mysql://localhost:3306/ai_ops_agent?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC"
+export DB_USERNAME="ai_ops_agent"
+export DB_PASSWORD="替换为数据库密码"
+export DB_POOL_MAX_SIZE="10"
+```
+
+请先创建数据库和最小权限数据库账号。生产环境应由 DBA 预先执行 Flyway migration，并按运行时所需权限收紧应用账号权限；不要把数据库密码提交到仓库。
 
 至少准备以下外部系统：
 
@@ -224,7 +236,9 @@ roleRef:
 3. 为 `production` profile 注册该 Provider Bean；不要直接信任客户端 Header 或请求体中的 tenantId / permissions。
 4. 对 Elasticsearch 账号和 Kubernetes ServiceAccount 实施最小权限。
 
-生产环境还应加上登录认证、租户级速率限制、任务持久化、审计表、密钥管理、调用结果脱敏和分布式任务队列。当前 MVP 的任务 ID 只是响应标识，还没有持久化任务状态与恢复机制。
+当前 Iteration 1 已增加 MySQL 任务持久化：`agent_run` 保存任务状态与最终结果，`agent_step` 保存可观测的 LLM/Tool 阶段，`agent_message` 保存用户问题和最终回答，`agent_event` 保存生命周期事件。状态更新与对应事件在同一数据库事务内提交，外部 LLM/工具调用不放在数据库事务中。
+
+注意：当前仍使用 Spring AI 自动 Tool Calling，数据库记录的是一次 LLM 阶段和 ToolExecutor 入口/出口可见的工具步骤，不代表完整保存了每轮 provider 原始消息、原始 Tool Call ID 或所有中间 assistant/tool message。当前同步请求也尚未实现任务查询 API、取消、崩溃恢复、租约和分布式 Worker；这些属于后续 Iteration。
 
 ## 10. 下一步扩展
 
@@ -236,4 +250,4 @@ roleRef:
 
 ## 11. 重要说明
 
-本代码是可扩展的工程起点，不是生产就绪的自动运维系统。它实现了只读工具、执行前权限检查、工具超时以及 Spring AI 工具循环；尚未实现持久化任务状态、审批执行、RAG、分布式限流、OAuth2 登录和生产级审计存储。请先在测试环境接入真实的 Prometheus、Elasticsearch 和 Kubernetes，再考虑扩展写操作。
+本代码是可扩展的工程起点，不是生产就绪的自动运维系统。它实现了只读工具、执行前权限检查、工具超时、Spring AI 工具循环，以及 Iteration 1 的 MySQL 任务/步骤/消息/事件持久化；尚未实现审批执行、RAG、分布式限流、OAuth2 登录、任务查询/恢复和生产级审计治理。请先在测试环境接入真实的 Prometheus、Elasticsearch 和 Kubernetes，再考虑扩展写操作。
