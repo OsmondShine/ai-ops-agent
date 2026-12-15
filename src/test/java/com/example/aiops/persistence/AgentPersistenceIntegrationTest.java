@@ -82,7 +82,7 @@ class AgentPersistenceIntegrationTest {
         assertThat(detail.finalAnswer()).isEqualTo("P95 latency is elevated.");
         assertThat(detail.totalToolCalls()).isEqualTo(1);
         assertThat(detail.currentStep()).isEqualTo(2);
-        assertThat(detail.version()).isEqualTo(2);
+        assertThat(detail.version()).isEqualTo(3);
         assertThat(detail.request().get("serviceName").asText()).isEqualTo("gateway");
 
         assertThat(detail.steps()).hasSize(2);
