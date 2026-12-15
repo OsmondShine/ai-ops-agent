@@ -1,5 +1,20 @@
 # AI Ops Agent — Runtime MVP
 
+## 架构文档入口
+
+项目核心架构、执行链路和 Runtime 2.0 演进计划统一维护在：
+
+**[AI Ops Agent — 核心架构与演进主文档](docs/architecture/AI-OPS-AGENT-ARCHITECTURE.md)**
+
+主文档按“架构原则 → 逻辑架构 → 核心链路 → 领域模型 → 安全边界 → 迭代路线”组织；具体迭代和专项设计拆分为独立文档并从主文档链接：
+- [Iteration 1 — 任务持久化](docs/architecture/iterations/ITERATION-1-PERSISTENCE.md)
+- [Iteration 2 — 可控执行引擎](docs/architecture/iterations/ITERATION-2-CONTROLLED-EXECUTION.md)
+- [Iteration 3 — 生命周期与恢复](docs/architecture/iterations/ITERATION-3-LIFECYCLE-RECOVERY.md)
+- [Iteration 4 — 分布式 Worker](docs/architecture/iterations/ITERATION-4-DISTRIBUTED-WORKERS.md)
+- [安全治理与人工审批](docs/architecture/SECURITY-AND-APPROVAL.md)
+- [企业级 RAG 设计](docs/architecture/RAG-DESIGN.md)
+
+
 一个只读的智能运维 Agent Maven 项目，演示以下核心链路：
 
 - `AgentExecutor`：组织用户任务，并通过 Spring AI `ChatClient` 启动工具调用循环。
