@@ -235,6 +235,35 @@ ToolCall
 | PrometheusMetricsTool | Prometheus HTTP API | 固定指标模板，不开放任意 PromQL |
 | ElasticsearchLogsTool | Elasticsearch Search API | 限定服务、时间范围和结果条数，敏感字段脱敏 |
 | KubernetesPodsTool | Kubernetes API | 只读 Pods/Events，受 Namespace scope 和 RBAC 约束 |
+| HttpTrafficAnalysisTool | Elasticsearch 聚合查询 | 按接口聚合调用量、错误率、状态码分布和 P95/P99 延迟 |
+
+当前工具标识以各个 AgentTool.descriptor() 为准。修改工具前应先检查 src/main/java/com/example/aiops/tool/impl。
+
+### 6.1 当前源码结构（代码事实）
+
+当前分支是 Maven 单体工程，主要包结构如下：
+
+```text
+com.example.aiops
+├── agent          # AgentExecutor、AgentRequest、AgentResponse
+├── config         # HTTP、LLM 校验、配置属性
+├── context        # ToolExecutionContext、OpsCallerContextProvider
+├── controller     # OpsAgentController、ToolCatalogController、异常处理
+├── persistence    # Run/Step/Message/Event 写入、查询与响应 DTO
+├── tool           # AgentTool、ToolRegistry、ToolExecutor、OpsAiTools
+│   └── impl       # Prometheus / Elasticsearch / Kubernetes 工具
+└── util           # 日志上下文与 Map 工具
+```
+
+这是当前真实代码布局；第 10 节是建议的目标职责结构，不应误认为已经完成包拆分。
+
+### 6.2 当前基线的已知限制
+
+- AgentExecutor 直接通过 Spring AI ChatClient 执行同步调用，自动 Tool Calling 循环由 Spring AI 管理。
+- AgentMessage 当前仅记录用户输入和最终回答，没有完整的 Assistant Tool Call / Tool Result 协议轨迹。
+- Run 持久化用于任务追踪和查询，不等同于可恢复的持久化执行引擎。
+- LocalOpsCallerContextProvider 仅在非 production Profile 下启用；生产身份上下文应由认证体系提供，部署前必须验证对应 Provider 配置。
+- Tool Step 持久化使用参数/结果摘要；仍需审查应用日志中的工具参数，避免敏感参数被原样记录。
 
 ## 7. RAG 与实时工具边界
 
