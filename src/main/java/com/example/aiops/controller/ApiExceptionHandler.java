@@ -1,5 +1,6 @@
 package com.example.aiops.controller;
 
+import com.example.aiops.persistence.AgentRunNotFoundException;
 import com.example.aiops.tool.ToolExecutionException;
 import java.time.Instant;
 import java.util.Map;
@@ -34,6 +35,12 @@ public class ApiExceptionHandler {
     ResponseEntity<Map<String, Object>> forbidden(SecurityException ex) {
         log.warn("Access denied: {}", ex.getMessage());
         return response(HttpStatus.FORBIDDEN, "ACCESS_DENIED", ex.getMessage());
+    }
+
+    @ExceptionHandler(AgentRunNotFoundException.class)
+    ResponseEntity<Map<String, Object>> agentRunNotFound(AgentRunNotFoundException ex) {
+        // Same response for nonexistent and not-owned task IDs avoids leaking task existence.
+        return response(HttpStatus.NOT_FOUND, "TASK_NOT_FOUND", "Agent task was not found");
     }
 
     @ExceptionHandler({ToolExecutionException.class,
