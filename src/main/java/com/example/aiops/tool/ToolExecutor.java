@@ -1,6 +1,8 @@
 package com.example.aiops.tool;
 
 import com.example.aiops.context.ToolExecutionContext;
+import com.example.aiops.persistence.AgentRunPersistenceService;
+import com.example.aiops.persistence.AgentRunPersistenceService.StepRef;
 import com.example.aiops.util.OpsLogContext;
 import java.time.Duration;
 import java.time.Instant;
@@ -13,6 +15,7 @@ import java.util.concurrent.TimeoutException;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -22,10 +25,24 @@ public class ToolExecutor {
 
     private final ToolRegistry registry;
     private final ExecutorService toolExecutor;
+    private final AgentRunPersistenceService persistenceService;
 
-    public ToolExecutor(ToolRegistry registry, ExecutorService toolExecutor) {
+    @Autowired
+    public ToolExecutor(ToolRegistry registry, ExecutorService toolExecutor,
+                        AgentRunPersistenceService persistenceService) {
         this.registry = registry;
         this.toolExecutor = toolExecutor;
+        this.persistenceService = persistenceService;
+    }
+
+    /**
+     * Kept for lightweight unit tests that exercise the executor without a database.
+     * Spring uses the @Autowired constructor and always enables persistence.
+     */
+    ToolExecutor(ToolRegistry registry, ExecutorService toolExecutor) {
+        this.registry = registry;
+        this.toolExecutor = toolExecutor;
+        this.persistenceService = null;
     }
 
     public Map<String, Object> execute(String toolName,
@@ -53,9 +70,9 @@ public class ToolExecutor {
         log.debug("Tool descriptor: name={}, timeoutMs={}, requiredPermissions={}",
                 toolName, descriptor.timeout().toMillis(), descriptor.requiredPermissions());
 
+        StepRef step = persistenceService == null ? null
+                : persistenceService.startStep(context.taskId(), "TOOL", toolName, arguments);
         Instant startedAt = Instant.now();
-        // 工具跑在独立线程池里，MDC 是 ThreadLocal，必须显式带过去，
-        // 否则工具内部日志会丢失 taskId，事后无法按任务串起来。
         Map<String, String> mdc = OpsLogContext.snapshot();
 
         Future<Map<String, Object>> future;
@@ -69,6 +86,7 @@ public class ToolExecutor {
                 }
             });
         } catch (RejectedExecutionException ex) {
+            failStep(step, ex);
             log.error("Tool rejected, executor saturated: name={}, taskId={}", toolName, context.taskId());
             throw new ToolExecutionException(toolName, "Tool executor is saturated", ex);
         }
@@ -76,6 +94,12 @@ public class ToolExecutor {
         try {
             Map<String, Object> result = future.get(descriptor.timeout().toMillis(),
                     java.util.concurrent.TimeUnit.MILLISECONDS);
+            if (step != null) {
+                // Do not persist raw tool output: logs and operational payloads may contain sensitive data.
+                persistenceService.completeStep(step, Map.of(
+                        "resultKeys", result == null ? 0 : result.size(),
+                        "resultType", result == null ? "null" : "object"));
+            }
             log.info("Tool success: name={}, taskId={}, tenant={}, elapsedMs={}, resultKeys={}",
                     toolName, context.taskId(), context.tenantId(),
                     Duration.between(startedAt, Instant.now()).toMillis(),
@@ -83,22 +107,31 @@ public class ToolExecutor {
             return result;
         } catch (TimeoutException ex) {
             future.cancel(true);
+            failStep(step, ex);
             log.warn("Tool timeout: name={}, taskId={}, tenant={}, timeoutMs={}",
                     toolName, context.taskId(), context.tenantId(), descriptor.timeout().toMillis());
             throw new ToolExecutionException(toolName, "Tool timed out", ex);
         } catch (InterruptedException ex) {
             future.cancel(true);
             Thread.currentThread().interrupt();
+            failStep(step, ex);
             log.warn("Tool interrupted: name={}, taskId={}, tenant={}",
                     toolName, context.taskId(), context.tenantId());
             throw new ToolExecutionException(toolName, "Tool execution interrupted", ex);
         } catch (ExecutionException ex) {
             Throwable cause = ex.getCause() == null ? ex : ex.getCause();
+            failStep(step, cause);
             log.warn("Tool failed: name={}, taskId={}, tenant={}, elapsedMs={}, reason={}",
                     toolName, context.taskId(), context.tenantId(),
                     Duration.between(startedAt, Instant.now()).toMillis(), cause.toString());
             log.debug("Tool failure detail: name={}, taskId={}", toolName, context.taskId(), cause);
             throw new ToolExecutionException(toolName, "Tool execution failed", cause);
+        }
+    }
+
+    private void failStep(StepRef step, Throwable error) {
+        if (step != null) {
+            persistenceService.failStep(step, error.getClass().getSimpleName(), "Tool execution failed");
         }
     }
 }
