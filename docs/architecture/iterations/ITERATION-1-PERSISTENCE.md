@@ -115,11 +115,13 @@ stepsTruncated、messagesTruncated、eventsTruncated 表示是否截断。
 
 ## 8. 测试策略
 
-AgentPersistenceIntegrationTest 使用 Testcontainers MySQL 8.4，覆盖：
+AgentPersistenceIntegrationTest 使用 Testcontainers MySQL 8.4，直接验证 PersistenceService 和 QueryService，覆盖：
 1. 成功任务：Run、Step、Message、Event 的持久化和查询。
 2. 失败任务：Step / Run 失败状态、错误码和事件。
 3. 跨用户 / 跨租户访问：统一 Not Found。
 4. 调用者身份缺失：拒绝查询。
+
+**测试边界：** 当前该集成测试是 JDBC slice 测试，直接调用 QueryService，并非 MockMvc/HTTP 层测试。因此它验证了查询服务的数据访问与所有权过滤，但没有完整验证 Controller 路由、HTTP 状态码和 JSON 序列化。后续应补充 API 层测试。当前也没有 Run 列表/分页 API。
 
 GitHub Actions 执行：
 
