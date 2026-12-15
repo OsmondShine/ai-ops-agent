@@ -3,10 +3,13 @@ package com.example.aiops.agent;
 import com.example.aiops.config.properties.AgentProperties;
 import com.example.aiops.context.OpsCallerContextProvider;
 import com.example.aiops.context.ToolExecutionContext;
+import com.example.aiops.persistence.AgentRunPersistenceService;
+import com.example.aiops.persistence.AgentRunPersistenceService.StepRef;
 import com.example.aiops.tool.OpsAiTools;
 import com.example.aiops.util.OpsLogContext;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 
 import org.slf4j.Logger;
@@ -37,15 +40,18 @@ public class AgentExecutor {
     private final OpsAiTools opsAiTools;
     private final OpsCallerContextProvider contextProvider;
     private final AgentProperties properties;
+    private final AgentRunPersistenceService persistenceService;
 
     public AgentExecutor(ChatClient.Builder chatClientBuilder,
                          OpsAiTools opsAiTools,
                          OpsCallerContextProvider contextProvider,
-                         AgentProperties properties) {
+                         AgentProperties properties,
+                         AgentRunPersistenceService persistenceService) {
         this.chatClient = chatClientBuilder.build();
         this.opsAiTools = opsAiTools;
         this.contextProvider = contextProvider;
         this.properties = properties;
+        this.persistenceService = persistenceService;
     }
 
     public AgentResponse execute(AgentRequest request) {
@@ -63,9 +69,7 @@ public class AgentExecutor {
         context = context.withTaskId(taskId);
         Instant createdAt = Instant.now();
 
-        // 绑定 MDC：此后本次任务产生的所有日志（含工具线程）都会带同一个 taskId
         OpsLogContext.bind(context);
-
         log.info("Diagnose request accepted: service={}, lookback={}m, tenant={}, user={}, env={}, namespaces={}",
                 request.serviceName(), lookback, context.tenantId(), context.userId(),
                 context.environment(), context.allowedNamespaces());
@@ -81,18 +85,24 @@ public class AgentExecutor {
                 请根据问题决定需要调用哪些只读工具。对于 Kubernetes 检查，优先使用默认 namespace；
                 如需检查其他 namespace，必须确保它在当前工具上下文授权范围内。
                 """.formatted(
-                taskId,
-                request.serviceName(),
-                context.environment(),
-                lookback,
-                createdAt,
+                taskId, request.serviceName(), context.environment(), lookback, createdAt,
                 context.allowedNamespaces().stream().sorted().findFirst().orElse(""),
-                request.question()
-        );
+                request.question());
 
         log.debug("Dispatching to model: taskId={}, promptChars={}", taskId, userPrompt.length());
 
+        Map<String, Object> requestSnapshot = Map.of(
+                "serviceName", request.serviceName(),
+                "question", request.question(),
+                "lookbackMinutes", lookback,
+                "environment", context.environment());
+        persistenceService.createRun(taskId, context, request.question(), requestSnapshot);
+
+        StepRef llmStep = null;
         try {
+            llmStep = persistenceService.startStep(taskId, "LLM", "chat_completion",
+                    Map.of("promptChars", userPrompt.length(), "modelInteraction", "spring-ai-auto-tool-calling"));
+
             String answer = chatClient.prompt()
                     .system(SYSTEM_PROMPT)
                     .user(userPrompt)
@@ -103,23 +113,26 @@ public class AgentExecutor {
 
             Duration elapsed = Duration.between(createdAt, Instant.now());
             boolean empty = answer == null || answer.isBlank();
+            String finalAnswer = empty ? "模型没有返回文本内容。" : answer;
+            persistenceService.completeStep(llmStep,
+                    Map.of("answerChars", finalAnswer.length(), "empty", empty));
+            persistenceService.completeRun(taskId, finalAnswer);
+
             if (empty) {
                 log.warn("Model returned empty answer: taskId={}, service={}, elapsedMs={}",
                         taskId, request.serviceName(), elapsed.toMillis());
             } else {
                 log.info("Diagnose completed: taskId={}, service={}, elapsedMs={}, answerChars={}",
-                        taskId, request.serviceName(), elapsed.toMillis(), answer.length());
+                        taskId, request.serviceName(), elapsed.toMillis(), finalAnswer.length());
             }
 
-            return new AgentResponse(
-                    taskId,
-                    request.serviceName(),
-                    context.environment(),
-                    lookback,
-                    empty ? "模型没有返回文本内容。" : answer,
-                    createdAt
-            );
+            return new AgentResponse(taskId, request.serviceName(), context.environment(),
+                    lookback, finalAnswer, createdAt);
         } catch (RuntimeException ex) {
+            if (llmStep != null) {
+                persistenceService.failStep(llmStep, ex.getClass().getSimpleName(), "LLM execution failed");
+            }
+            persistenceService.failRun(taskId, ex.getClass().getSimpleName(), "Agent execution failed");
             Duration elapsed = Duration.between(createdAt, Instant.now());
             log.error("Diagnose failed: taskId={}, service={}, elapsedMs={}, reason={}",
                     taskId, request.serviceName(), elapsed.toMillis(), ex.getClass().getSimpleName(), ex);
