@@ -96,7 +96,10 @@ Kubernetes Token 可通过 `KUBERNETES_BEARER_TOKEN` 直接注入，也可以通
 ## 4. 启动
 
 ```bash
-mvn clean test
+# 需要本机 Docker 可用：会启动一次性 MySQL 8 容器执行真实数据库集成测试
+mvn clean verify
+
+# 启动应用
 mvn spring-boot:run
 ```
 
@@ -125,6 +128,14 @@ curl -X POST http://localhost:8080/api/ops/agent/diagnose \
     "lookbackMinutes": 30
   }'
 ```
+
+查询任务详情（任务 ID 使用诊断 API 返回的 `taskId`）：
+
+```bash
+curl http://localhost:8080/api/ops/agent/<taskId>
+```
+
+任务详情包含 Run 基本信息、步骤、用户/最终消息和生命周期事件。接口从服务端调用者上下文获取 tenant/user，并只允许任务创建者读取；不存在或不属于当前调用者的任务统一返回 `404 TASK_NOT_FOUND`。为控制响应大小，steps/messages/events 分别最多返回 200/200/500 条，并通过 `stepsTruncated`、`messagesTruncated`、`eventsTruncated` 标明是否截断。
 
 ## 5. 关键执行链路
 
@@ -236,9 +247,9 @@ roleRef:
 3. 为 `production` profile 注册该 Provider Bean；不要直接信任客户端 Header 或请求体中的 tenantId / permissions。
 4. 对 Elasticsearch 账号和 Kubernetes ServiceAccount 实施最小权限。
 
-当前 Iteration 1 已增加 MySQL 任务持久化：`agent_run` 保存任务状态与最终结果，`agent_step` 保存可观测的 LLM/Tool 阶段，`agent_message` 保存用户问题和最终回答，`agent_event` 保存生命周期事件。状态更新与对应事件在同一数据库事务内提交，外部 LLM/工具调用不放在数据库事务中。
+当前 Iteration 1 已增加 MySQL 任务持久化和任务详情查询 API：`agent_run` 保存任务状态与最终结果，`agent_step` 保存可观测的 LLM/Tool 阶段，`agent_message` 保存用户问题和最终回答，`agent_event` 保存生命周期事件。状态更新与对应事件在同一数据库事务内提交，外部 LLM/工具调用不放在数据库事务中。
 
-注意：当前仍使用 Spring AI 自动 Tool Calling，数据库记录的是一次 LLM 阶段和 ToolExecutor 入口/出口可见的工具步骤，不代表完整保存了每轮 provider 原始消息、原始 Tool Call ID 或所有中间 assistant/tool message。当前同步请求也尚未实现任务查询 API、取消、崩溃恢复、租约和分布式 Worker；这些属于后续 Iteration。
+注意：当前仍使用 Spring AI 自动 Tool Calling，数据库记录的是一次 LLM 阶段和 ToolExecutor 入口/出口可见的工具步骤，不代表完整保存了每轮 provider 原始消息、原始 Tool Call ID 或所有中间 assistant/tool message。当前同步请求尚未实现取消、崩溃恢复、租约和分布式 Worker；这些属于后续 Iteration。MySQL 集成测试使用 Testcontainers 启动真实 MySQL 8，覆盖成功/失败状态流转、JSON 持久化、消息/事件顺序及租户/用户隔离。
 
 ## 10. 下一步扩展
 
@@ -250,4 +261,4 @@ roleRef:
 
 ## 11. 重要说明
 
-本代码是可扩展的工程起点，不是生产就绪的自动运维系统。它实现了只读工具、执行前权限检查、工具超时、Spring AI 工具循环，以及 Iteration 1 的 MySQL 任务/步骤/消息/事件持久化；尚未实现审批执行、RAG、分布式限流、OAuth2 登录、任务查询/恢复和生产级审计治理。请先在测试环境接入真实的 Prometheus、Elasticsearch 和 Kubernetes，再考虑扩展写操作。
+本代码是可扩展的工程起点，不是生产就绪的自动运维系统。它实现了只读工具、执行前权限检查、工具超时、Spring AI 工具循环，以及 Iteration 1 的 MySQL 任务/步骤/消息/事件持久化；尚未实现审批执行、RAG、分布式限流、OAuth2 登录、任务恢复和生产级审计治理。请先在测试环境接入真实的 Prometheus、Elasticsearch 和 Kubernetes，再考虑扩展写操作。
