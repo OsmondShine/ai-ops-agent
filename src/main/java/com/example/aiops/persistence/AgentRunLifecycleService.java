@@ -195,7 +195,8 @@ public class AgentRunLifecycleService {
         return attempt;
     }
 
-    private record RetryParent(String status, int attemptNo) {}\n    private record RunCheckpoint(String status, Instant deadlineAt) {}
+    private record RetryParent(String status, int attemptNo) {}
+    private record RunCheckpoint(String status, Instant deadlineAt) {}
 
     private void transitionLocked(String runId, AgentRunStatus from, AgentRunStatus to,
                                   String event, Object payload) {
