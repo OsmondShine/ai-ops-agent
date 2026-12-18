@@ -16,6 +16,23 @@ services:
       - rabbitmq-data:/var/lib/rabbitmq
     restart: unless-stopped
 
+
+  redis:
+    profiles: ["distributed"]
+    image: redis:7.4-alpine
+    container_name: aiops-redis
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
   prometheus:
     image: prom/prometheus:v3.1.0
     container_name: aiops-prometheus
@@ -148,4 +165,5 @@ volumes:
   # 命名卷由 Docker 管理，随 Docker Desktop 启动自动恢复，不受外接盘挂载状态影响
   filebeat-data:
   rabbitmq-data:
+  redis-data:
 
