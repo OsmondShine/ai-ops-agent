@@ -74,7 +74,7 @@ public class AgentExecutor {
                 }
                 return response;
             } catch (RuntimeException ex) {
-                if (retry >= properties.getMaxAutomaticRetries() || !isTransientFailure(ex)) {
+                if (retry >= Math.min(2, Math.max(0, properties.getMaxAutomaticRetries())) || !isTransientFailure(ex)) {
                     if (retry > 0 && idempotencyKey != null && !idempotencyKey.isBlank()) {
                         persistenceService.updateIdempotentRun(caller.tenantId(), caller.userId(),
                                 idempotencyKey, runId);
@@ -165,10 +165,10 @@ public class AgentExecutor {
                 || failure instanceof AgentRunAlreadySubmittedException) return false;
         for (Throwable current = failure; current != null; current = current.getCause()) {
             String name = current.getClass().getSimpleName().toLowerCase();
-            if (name.contains("sockettimeoutexception") || name.contains("connectexception")
+            if (name.contains("sockettimeoutexception") || name.contains("timeoutexception") || name.contains("connectexception")
                     || name.contains("resourceaccessexception") || name.contains("httpservererror")
                     || name.contains("ratelimit") || name.contains("apitimeout")
-                    || name.contains("connectionexception") || name.contains("temporarilyunavailable")) return true;
+                    || name.contains("connectionexception") || name.contains("temporarilyunavailable")\n                    || name.contains("internalserverexception") || name.contains("serviceunavailable")) return true;
         }
         return false;
     }
