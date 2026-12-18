@@ -8,6 +8,7 @@ import com.example.aiops.context.ToolExecutionContext;
 import com.example.aiops.persistence.AgentRunLifecycleService;
 import com.example.aiops.persistence.AgentRunQueryService;
 import com.example.aiops.persistence.AgentRunDetailResponse;
+import com.example.aiops.persistence.AgentRunConflictException;
 import java.util.Map;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -48,11 +49,11 @@ public class AgentRunLifecycleController {
         AgentRunDetailResponse original = queryService.getRunDetail(
                 taskId, caller.tenantId(), caller.userId());
         if (!"FAILED".equals(original.status()) && !"TIMED_OUT".equals(original.status())) {
-            throw new IllegalStateException("Only FAILED or TIMED_OUT runs can be retried");
+            throw new AgentRunConflictException("Only FAILED or TIMED_OUT runs can be retried");
         }
         JsonNode request = original.request();
         if (request == null || !request.hasNonNull("serviceName") || !request.hasNonNull("question")) {
-            throw new IllegalStateException("Original Run does not contain a retryable request");
+            throw new AgentRunConflictException("Original Run does not contain a retryable request");
         }
         Integer lookback = request.hasNonNull("lookbackMinutes")
                 ? request.get("lookbackMinutes").asInt() : null;
