@@ -94,6 +94,8 @@ Micrometer 低基数指标：
 - aiops.worker.lease.lost
 - aiops.worker.fencing.rejected
 - aiops.outbox.pending
+- aiops.outbox.dead
+- aiops.worker.lease.recoveries
 - aiops.outbox.published
 - aiops.outbox.publish.failed
 - aiops.runs.queued
