@@ -15,8 +15,10 @@ public enum AgentRunStatus {
             RUNNING, EnumSet.of(WAITING_APPROVAL, RETRY_WAIT, CANCEL_REQUESTED,
                     SUCCEEDED, FAILED, TIMED_OUT),
             WAITING_APPROVAL, EnumSet.of(RUNNING, CANCEL_REQUESTED, CANCELLED, TIMED_OUT),
-            RETRY_WAIT, EnumSet.of(QUEUED, CANCEL_REQUESTED, CANCELLED, TIMED_OUT),
-            CANCEL_REQUESTED, EnumSet.of(CANCELLED, TIMED_OUT, FAILED)
+            RETRY_WAIT, EnumSet.of(QUEUED, FAILED, CANCEL_REQUESTED, CANCELLED, TIMED_OUT),
+            CANCEL_REQUESTED, EnumSet.of(CANCELLED, TIMED_OUT, FAILED),
+            FAILED, EnumSet.of(RETRY_WAIT),
+            TIMED_OUT, EnumSet.of(RETRY_WAIT)
     );
 
     public boolean terminal() {
