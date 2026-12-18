@@ -259,6 +259,33 @@ class AgentPersistenceIntegrationTest {
                 .contains("RUN_RECOVERY_FAILED");
     }
 
+
+    @Test
+    void manualRetryCreatesNewAttemptAndPreservesOriginalRun() {
+        ToolExecutionContext caller = caller("tenant-a", "user-a");
+        String originalId = UUID.randomUUID().toString();
+        String retryId = UUID.randomUUID().toString();
+        persistenceService.createRun(originalId, caller, "Retry gateway diagnosis",
+                Map.of("serviceName", "gateway", "question", "Check latency", "lookbackMinutes", 30));
+        persistenceService.failRun(originalId, "SocketTimeoutException", "Agent execution failed");
+
+        persistenceService.createRun(retryId, caller, "Retry gateway diagnosis",
+                Map.of("serviceName", "gateway", "question", "Check latency", "lookbackMinutes", 30));
+        assertThat(lifecycleService.linkRetry(originalId, retryId,
+                caller.tenantId(), caller.userId())).isEqualTo(2);
+
+        AgentRunDetailResponse original = queryService.getRunDetail(
+                originalId, caller.tenantId(), caller.userId());
+        AgentRunDetailResponse retry = queryService.getRunDetail(
+                retryId, caller.tenantId(), caller.userId());
+        assertThat(original.status()).isEqualTo("FAILED");
+        assertThat(retry.status()).isEqualTo("RUNNING");
+        assertThat(retry.retryOfRunId()).isEqualTo(originalId);
+        assertThat(retry.attemptNo()).isEqualTo(2);
+        assertThat(retry.events()).extracting(AgentRunEventResponse::eventType)
+                .contains("RUN_RETRY_CREATED");
+    }
+
     private ToolExecutionContext caller(String tenantId, String userId) {
         return new ToolExecutionContext(
                 tenantId, userId, "test", Set.of("OPS_METRICS_READ"),
