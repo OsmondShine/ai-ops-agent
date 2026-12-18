@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import com.example.aiops.agent.runtime.AgentExecutionEngine;
+import com.example.aiops.agent.runtime.AgentRetryBackoffScheduler;
 import com.example.aiops.agent.runtime.LlmInvocationException;
 import com.example.aiops.config.properties.AgentProperties;
 import com.example.aiops.context.OpsCallerContextProvider;
@@ -24,6 +25,7 @@ class AgentExecutorRetryTest {
         OpsCallerContextProvider callerProvider = mock(OpsCallerContextProvider.class);
         AgentRunPersistenceService persistence = mock(AgentRunPersistenceService.class);
         AgentRunLifecycleService lifecycle = mock(AgentRunLifecycleService.class);
+        AgentRetryBackoffScheduler scheduler = mock(AgentRetryBackoffScheduler.class);
         ToolExecutionContext caller = new ToolExecutionContext("tenant-a", "user-a", "test",
                 Set.of("OPS_METRICS_READ"), Set.of("default"), Set.of("gateway"), 30, "task");
         when(callerProvider.current()).thenReturn(caller);
@@ -33,13 +35,14 @@ class AgentExecutorRetryTest {
         AgentProperties properties = new AgentProperties();
         properties.setRetryInitialDelayMillis(1);
         properties.setRetryMaxDelayMillis(1);
-        AgentExecutor executor = new AgentExecutor(engine, callerProvider, properties, persistence, lifecycle);
+        AgentExecutor executor = new AgentExecutor(engine, callerProvider, properties, persistence, lifecycle, scheduler);
 
         AgentResponse response = executor.execute(new AgentRequest("gateway", "Check latency", 30));
 
         assertThat(response.answer()).isEqualTo("Recovered answer");
         verify(persistence, times(1)).failRun(anyString(), eq("LlmInvocationException"), anyString());
         verify(lifecycle).scheduleRetryWait(anyString(), eq(1L));
+        verify(scheduler).await(1L);
         verify(lifecycle, never()).completeRetryWait(anyString());
         verify(lifecycle).createRetryRun(anyString(), anyString(), any(), anyString(), any(),
                 any(), isNull(), anyString());
@@ -91,7 +94,7 @@ class AgentExecutorRetryTest {
         doThrow(new IllegalStateException("database unavailable", new SocketTimeoutException()))
                 .when(persistence).createRunWithDeadline(anyString(), any(), anyString(), any(), any());
         AgentExecutor executor = new AgentExecutor(engine, callerProvider, new AgentProperties(),
-                persistence, lifecycle);
+                persistence, lifecycle, scheduler);
 
         assertThatThrownBy(() -> executor.execute(new AgentRequest("gateway", "Check latency", 30)))
                 .isInstanceOf(IllegalStateException.class)
