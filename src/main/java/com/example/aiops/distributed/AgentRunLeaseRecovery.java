@@ -22,7 +22,7 @@ public class AgentRunLeaseRecovery {
     @Scheduled(fixedDelayString="${ops.agent.distributed.recovery-poll-millis:5000}")
     @Transactional
     public void recoverExpiredLeases(){
-        List<String> expired=jdbc.query("""
+        List<ExpiredRun> expired=jdbc.query("""
                 SELECT run_id,status FROM agent_run
                  WHERE status IN ('RUNNING','CANCEL_REQUESTED') AND lease_until IS NOT NULL
                    AND lease_until<=CURRENT_TIMESTAMP(6)
