@@ -316,6 +316,77 @@ class AgentPersistenceIntegrationTest {
                 .hasMessageContaining("Maximum retry attempts");
     }
 
+
+    @Test
+    void idempotentSubmissionReusesRunAndRejectsPayloadMismatch() {
+        ToolExecutionContext caller = caller("tenant-a", "user-a");
+        String key = "diagnose-request-001";
+        String firstId = UUID.randomUUID().toString();
+        String duplicateId = UUID.randomUUID().toString();
+        Map<String, Object> request = Map.of("serviceName", "gateway", "question", "Check latency");
+        var first = persistenceService.createRunIdempotent(firstId, caller, "Check latency",
+                request, key, "a".repeat(64));
+        var duplicate = persistenceService.createRunIdempotent(duplicateId, caller, "Check latency",
+                request, key, "a".repeat(64));
+
+        assertThat(first.runId()).isEqualTo(firstId);
+        assertThat(duplicate.runId()).isEqualTo(firstId);
+        assertThatThrownBy(() -> persistenceService.createRunIdempotent(
+                UUID.randomUUID().toString(), caller, "Different question",
+                Map.of("serviceName", "gateway"), key, "b".repeat(64)))
+                .isInstanceOf(AgentRunConflictException.class)
+                .hasMessageContaining("different request");
+
+        AgentRunPageResponse page = queryService.listRuns("tenant-a", "user-a", null, 0, 10);
+        assertThat(page.totalElements()).isEqualTo(1);
+        assertThat(page.items()).singleElement().satisfies(item -> assertThat(item.runId()).isEqualTo(firstId));
+    }
+
+    @Test
+    void runListIsOwnerScopedFilteredAndPaginated() {
+        ToolExecutionContext caller = caller("tenant-a", "user-a");
+        String one = UUID.randomUUID().toString();
+        String two = UUID.randomUUID().toString();
+        String three = UUID.randomUUID().toString();
+        persistenceService.createRun(one, caller, "First run", Map.of());
+        persistenceService.createRun(two, caller, "Second run", Map.of());
+        persistenceService.createRun(three, caller, "Third run", Map.of());
+        persistenceService.failRun(two, "TestFailure", "failed");
+
+        AgentRunPageResponse firstPage = queryService.listRuns("tenant-a", "user-a", "RUNNING", 0, 1);
+        AgentRunPageResponse secondPage = queryService.listRuns("tenant-a", "user-a", "RUNNING", 1, 1);
+        AgentRunPageResponse otherOwner = queryService.listRuns("tenant-a", "user-b", null, 0, 20);
+
+        assertThat(firstPage.totalElements()).isEqualTo(2);
+        assertThat(firstPage.totalPages()).isEqualTo(2);
+        assertThat(firstPage.items()).hasSize(1);
+        assertThat(secondPage.items()).hasSize(1);
+        assertThat(firstPage.items().getFirst().runId()).isNotEqualTo(secondPage.items().getFirst().runId());
+        assertThat(otherOwner.totalElements()).isZero();
+        assertThatThrownBy(() -> queryService.listRuns("tenant-a", "user-a", null, -1, 10))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> queryService.listRuns("tenant-a", "user-a", null, 0, 101))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void retryBackoffIsDurableAndReturnsToFailedBeforeNewAttempt() {
+        ToolExecutionContext caller = caller("tenant-a", "user-a");
+        String runId = UUID.randomUUID().toString();
+        persistenceService.createRun(runId, caller, "Transient upstream failure", Map.of());
+        persistenceService.failRun(runId, "SocketTimeoutException", "Agent execution failed");
+
+        lifecycleService.scheduleRetryWait(runId, 750);
+        AgentRunDetailResponse waiting = queryService.getRunDetail(runId, caller.tenantId(), caller.userId());
+        assertThat(waiting.status()).isEqualTo("RETRY_WAIT");
+        assertThat(waiting.events()).extracting(AgentRunEventResponse::eventType).contains("RUN_RETRY_WAIT");
+
+        lifecycleService.completeRetryWait(runId);
+        AgentRunDetailResponse ready = queryService.getRunDetail(runId, caller.tenantId(), caller.userId());
+        assertThat(ready.status()).isEqualTo("FAILED");
+        assertThat(ready.events()).extracting(AgentRunEventResponse::eventType).contains("RUN_RETRY_READY");
+    }
+
     private ToolExecutionContext caller(String tenantId, String userId) {
         return new ToolExecutionContext(
                 tenantId, userId, "test", Set.of("OPS_METRICS_READ"),
