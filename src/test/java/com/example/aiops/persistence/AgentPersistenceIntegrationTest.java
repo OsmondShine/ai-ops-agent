@@ -440,12 +440,19 @@ class AgentPersistenceIntegrationTest {
         String retryId = UUID.randomUUID().toString();
         persistenceService.createRun(failedId, caller, "Atomic retry", Map.of());
         persistenceService.failRun(failedId, "TransientFailure", "failed");
+        lifecycleService.scheduleRetryWait(failedId, 5000);
         assertThat(lifecycleService.createRetryRun(retryId, failedId, caller, "Atomic retry",
                 Map.of("serviceName", "gateway"), Instant.now().plusSeconds(60), null, null)).isEqualTo(2);
         AgentRunDetailResponse retry = queryService.getRunDetail(retryId, caller.tenantId(), caller.userId());
         assertThat(retry.status()).isEqualTo("RUNNING");
         assertThat(retry.retryOfRunId()).isEqualTo(failedId);
         assertThat(retry.deadlineAt()).isNotNull();
+        AgentRunDetailResponse retryParent = queryService.getRunDetail(
+                failedId, caller.tenantId(), caller.userId());
+        assertThat(retryParent.status()).isEqualTo("FAILED");
+        assertThat(retryParent.retryAt()).isNull();
+        assertThat(retryParent.events()).extracting(AgentRunEventResponse::eventType)
+                .contains("RUN_RETRY_WAIT", "RUN_RETRY_READY");
 
         String parallelRetryId = UUID.randomUUID().toString();
         assertThatThrownBy(() -> lifecycleService.createRetryRun(parallelRetryId, failedId, caller,
@@ -493,8 +500,12 @@ class AgentPersistenceIntegrationTest {
         lifecycleService.scheduleRetryWait(runId, 5000);
 
         assertThat(lifecycleService.requestCancel(runId, caller.tenantId(), caller.userId())).isTrue();
-        assertThatThrownBy(() -> lifecycleService.completeRetryWait(runId))
+        String retryId = UUID.randomUUID().toString();
+        assertThatThrownBy(() -> lifecycleService.createRetryRun(retryId, runId, caller,
+                "Cancelled retry", Map.of(), Instant.now().plusSeconds(60), null, null))
                 .isInstanceOf(RunCancelledException.class);
+        assertThatThrownBy(() -> queryService.getRunDetail(retryId, caller.tenantId(), caller.userId()))
+                .isInstanceOf(AgentRunNotFoundException.class);
         AgentRunDetailResponse detail = queryService.getRunDetail(runId, caller.tenantId(), caller.userId());
         assertThat(detail.status()).isEqualTo("CANCELLED");
     }
