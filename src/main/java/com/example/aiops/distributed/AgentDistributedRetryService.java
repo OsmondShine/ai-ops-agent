@@ -43,7 +43,7 @@ public class AgentDistributedRetryService {
         int changed = jdbc.update("""
                 UPDATE agent_run SET status='FAILED',error_code=?,
                        error_message='Worker execution failed',
-                       completed_at=CURRENT_TIMESTAMP(6),tenant_slot_acquired=0,version=version+1
+                       completed_at=CURRENT_TIMESTAMP(6),tenant_slot_acquired=0,lease_owner=NULL,lease_until=NULL,heartbeat_at=NULL,version=version+1
                  WHERE run_id=? AND status='RUNNING' AND lease_owner=? AND fencing_token=?
                    AND lease_until>CURRENT_TIMESTAMP(6)
                 """, errorCode, runId, owner, token);
