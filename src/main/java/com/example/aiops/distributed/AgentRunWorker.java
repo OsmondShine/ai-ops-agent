@@ -46,7 +46,15 @@ public class AgentRunWorker {
 
     @RabbitListener(queues=DistributedQueueConfiguration.QUEUE)
     public void consume(String runId) {
-        if(!redisLease.acquire(runId,owner,LEASE_TTL)) return;
+        if(!redisLease.acquire(runId,owner,LEASE_TTL)) {
+            Integer queued=jdbc.queryForObject("SELECT COUNT(*) FROM agent_run WHERE run_id=? AND status='QUEUED'",Integer.class,runId);
+            if(queued!=null && queued==1) jdbc.update("""
+                    UPDATE agent_outbox SET status='PENDING',
+                           available_at=TIMESTAMPADD(SECOND,2,CURRENT_TIMESTAMP(6)),published_at=NULL
+                     WHERE aggregate_id=? AND event_type='AGENT_RUN_QUEUED'
+                    """,runId);
+            return;
+        }
         Long token=leaseService.claim(runId,owner,LEASE_TTL);
         if(token==null){redisLease.release(runId,owner);return;}
         var lost=new java.util.concurrent.atomic.AtomicBoolean(false);
@@ -76,11 +84,15 @@ public class AgentRunWorker {
             if(lost.get()) log.error("Worker lease lost after execution; fencing checks must reject stale writes: runId={}",runId);
         } catch(Exception ex) {
             log.error("Distributed Agent run failed: runId={}, error={}",runId,ex.getClass().getSimpleName(),ex);
-            jdbc.update("""
+            int failed=jdbc.update("""
                     UPDATE agent_run SET status='FAILED',error_code=?,error_message='Worker execution failed',
                            completed_at=CURRENT_TIMESTAMP(6),lease_owner=NULL,lease_until=NULL,version=version+1
                      WHERE run_id=? AND status='RUNNING' AND lease_owner=? AND fencing_token=?
                     """,ex.getClass().getSimpleName(),runId,owner,token);
+            if(failed==1) jdbc.update("""
+                    INSERT INTO agent_event(run_id,event_type,event_payload)
+                    VALUES(?,'RUN_FAILED',JSON_OBJECT('errorCode',?,'source','worker'))
+                    """,runId,ex.getClass().getSimpleName());
         } finally {
             heartbeatTask.cancel(true);
             WorkerLeaseContext.clear();
