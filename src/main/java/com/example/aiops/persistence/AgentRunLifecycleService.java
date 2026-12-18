@@ -49,11 +49,14 @@ public class AgentRunLifecycleService {
 
     @Transactional(noRollbackFor = {RunCancelledException.class, RunTimedOutException.class})
     public void checkpoint(String runId, Instant deadline) {
-        List<String> rows = jdbc.query(
-                "SELECT status FROM agent_run WHERE run_id=? FOR UPDATE",
-                (rs, n) -> rs.getString(1), runId);
+        List<RunCheckpoint> rows = jdbc.query("""
+                SELECT status, deadline_at FROM agent_run WHERE run_id=? FOR UPDATE
+                """, (rs, n) -> new RunCheckpoint(rs.getString("status"),
+                rs.getTimestamp("deadline_at") == null ? null : rs.getTimestamp("deadline_at").toInstant()), runId);
         if (rows.isEmpty()) throw new IllegalStateException("Agent run not found: " + runId);
-        AgentRunStatus status = AgentRunStatus.valueOf(rows.getFirst());
+        RunCheckpoint row = rows.getFirst();
+        AgentRunStatus status = AgentRunStatus.valueOf(row.status());
+        Instant effectiveDeadline = row.deadlineAt() == null ? deadline : row.deadlineAt();
         if (status == AgentRunStatus.CANCEL_REQUESTED) {
             transitionLocked(runId, status, AgentRunStatus.CANCELLED, "RUN_CANCELLED", Map.of());
             throw new RunCancelledException(runId);
@@ -62,9 +65,9 @@ public class AgentRunLifecycleService {
         if (status != AgentRunStatus.RUNNING) {
             throw new IllegalStateException("Agent run is not executable: " + status);
         }
-        if (!Instant.now().isBefore(deadline)) {
+        if (!Instant.now().isBefore(effectiveDeadline)) {
             transitionLocked(runId, status, AgentRunStatus.TIMED_OUT, "RUN_TIMED_OUT",
-                    Map.of("deadline", deadline.toString()));
+                    Map.of("deadline", effectiveDeadline.toString()));
             throw new RunTimedOutException(runId);
         }
     }
@@ -192,7 +195,7 @@ public class AgentRunLifecycleService {
         return attempt;
     }
 
-    private record RetryParent(String status, int attemptNo) {}
+    private record RetryParent(String status, int attemptNo) {}\n    private record RunCheckpoint(String status, Instant deadlineAt) {}
 
     private void transitionLocked(String runId, AgentRunStatus from, AgentRunStatus to,
                                   String event, Object payload) {
