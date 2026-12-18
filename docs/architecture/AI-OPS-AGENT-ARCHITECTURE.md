@@ -2,7 +2,7 @@
 
 > 文档类型：架构主入口 / AI-readable Architecture Source of Truth  
 > 仓库：[OsmondShine/ai-ops-agent](https://github.com/OsmondShine/ai-ops-agent)  
-> 当前基线：feature/iteration-4-distributed-workers  
+> 当前基线：feature/iteration-5-production-reliability  
 > 技术基线：Java 21、Spring Boot 4.2.x、Spring AI 2.1.x、MySQL 8、Maven
 
 ## 0. AI 阅读与维护约定
@@ -43,7 +43,8 @@ AI Ops Agent 是基于 Java/Spring AI 的企业级智能运维诊断系统。用
 - 已迁移为 Java Runtime 自主控制 Tool Calling 循环，Spring AI ChatClient 仅负责单轮模型请求和工具 Schema 适配。
 - Iteration 1 已接入 MySQL Run/Step/Message/Event 持久化和任务详情查询。
 - Iteration 3 已实现状态机、协作式取消、持久化 Run Deadline、手动/有界自动 Retry、RETRY_WAIT 退避、Attempt 链、请求幂等、Run 列表分页和启动保守恢复（同步单实例模型）。
-- Iteration 4 已在独立分支实现 Outbox、RabbitMQ、Worker、Redis Lease、MySQL fencing token、异步提交 API 和过期租约恢复；真实基础设施故障注入测试、DLQ、Worker drain、并发公平调度和异步 Retry 持久化仍待完成。
+- Iteration 4 已实现 Outbox、RabbitMQ、Worker、Redis Lease、MySQL fencing token、异步提交 API 和过期租约恢复。
+- Iteration 5 已补充 Outbox Dead Letter、RabbitMQ quorum queue/DLQ、持久化异步 Retry、Worker Drain、全局/租户背压、租户并发配额、公平 Outbox 发布、配额 Reconciler、Micrometer 指标，以及 MySQL/RabbitMQ/Redis Testcontainers 测试。仍缺 DLQ 人工 Replay API/RBAC、OpenTelemetry 全链路 Trace 和生产告警规则。
 
 ## 2. 核心架构原则
 
@@ -133,7 +134,7 @@ API -> MySQL transaction(Run QUEUED + Event + Outbox)
 Lease Recovery -> expired RUNNING -> QUEUED + Outbox redrive
 ```
 
-MySQL 是状态事实来源；RabbitMQ 是至少一次消息分发；Redis 只做短期竞争协调；MySQL fencing token 阻止旧 Worker 迟到写入。详细实现与待完成项见 [Iteration 4](iterations/ITERATION-4-DISTRIBUTED-WORKERS.md)。
+MySQL 是状态事实来源；RabbitMQ 是至少一次消息分发；Redis 只做短期竞争协调；MySQL fencing token 阻止旧 Worker 迟到写入。详细实现见 [Iteration 4](iterations/ITERATION-4-DISTRIBUTED-WORKERS.md) 和 [Iteration 5](iterations/ITERATION-5-DISTRIBUTED-RELIABILITY.md)。
 
 ## 4. 核心执行链路
 
@@ -314,10 +315,11 @@ RAG 结果也属于不可信数据，必须进行租户/ACL 过滤，不能覆�
 | Iteration 1 | 任务持久化与查询 | Run/Step/Message/Event、事务边界、任务详情 API、MySQL 测试 | **已实现** |
 | Iteration 2 | 可控执行引擎 | User-Controlled Tool Calling、消息协议、Tool Call ID、预算和循环控制 | 已实现 |
 | Iteration 3 | 生命周期与恢复 | 状态机、Cancel/Retry/Timeout、保守恢复、Attempt 链、幂等和分页 | 基础能力已实现（同步单实例） |
-| Iteration 4 | 分布式执行 | MQ、Worker、Lease、fencing token、Redis 协调 | 规划中 |
-| Iteration 5 | 安全治理与审批 | 风险策略、审批工作流、审计、生产写操作保护 | 规划中 |
-| Iteration 6 | 企业级 RAG | 知识入库、向量/混合检索、ACL、重排和引用 | 规划中 |
-| Iteration 7 | 可观测性与运营 | OTel、指标、成本、质量评估、反馈闭环 | 规划中 |
+| Iteration 4 | 分布式执行 | Outbox、MQ、Worker、Redis Lease、fencing token、租约恢复 | 核心已实现 |
+| Iteration 5 | 分布式可靠性与生产化治理 | DLQ、异步 Retry、Drain、背压、租户公平、指标与故障测试 | 核心已实现 |
+| Iteration 6 | 安全治理与审批 | 风险策略、审批工作流、审计、生产写操作保护 | 规划中 |
+| Iteration 7 | 企业级 RAG | 知识入库、向量/混合检索、ACL、重排和引用 | 规划中 |
+| Iteration 8 | 可观测性与运营 | OTel、指标、成本、质量评估、反馈闭环 | 规划中 |
 
 ### Iteration 1 — 任务持久化（已实现）
 
@@ -349,24 +351,32 @@ RAG 结果也属于不可信数据，必须进行租户/ACL 过滤，不能覆�
 
 详细设计：[Iteration 3 — 生命周期与恢复](./iterations/ITERATION-3-LIFECYCLE-RECOVERY.md)
 
-### Iteration 4 — 分布式执行（规划中）
+### Iteration 4 — 分布式执行（核心已实现）
 
 - API 创建 Run 并入队，Worker 执行。
 - MQ 至少一次投递、Outbox、消费者幂等。
 - MySQL 作为任务事实来源；Redis 用于协调、缓存和限流。
-- 租约、lease owner/expiry、fencing token、续租和死信处理。
+- 租约、lease owner/expiry、fencing token、续租和租约恢复。
 
 详细设计：[Iteration 4 — 分布式执行](./iterations/ITERATION-4-DISTRIBUTED-WORKERS.md)
 
-### Iteration 5 — 安全治理与审批（规划中）
+### Iteration 5 — 分布式可靠性与生产化治理（核心已实现）
+
+- Outbox Dead Letter、Rabbit quorum queue/DLQ、持久化异步 Retry。
+- Worker Graceful Drain、租户/全局背压、并发配额和公平发布。
+- 配额 Reconciler、Micrometer 指标、MySQL/RabbitMQ/Redis Testcontainers。
+
+详细设计：[Iteration 5 — 分布式可靠性](./iterations/ITERATION-5-DISTRIBUTED-RELIABILITY.md)
+
+### Iteration 6 — 安全治理与审批（规划中）
 
 详细设计：[安全治理与人工审批](./SECURITY-AND-APPROVAL.md)
 
-### Iteration 6 — 企业级 RAG（规划中）
+### Iteration 7 — 企业级 RAG（规划中）
 
 详细设计：[RAG 设计](./RAG-DESIGN.md)
 
-### Iteration 7 — 可观测性与运营（规划中）
+### Iteration 8 — 可观测性与运营（规划中）
 
 - OpenTelemetry Trace 关联 Run、LLM、Tool 和外部 HTTP。
 - Micrometer 指标：成功率、失败率、时延、Token、成本、工具调用数。
@@ -405,7 +415,7 @@ com.example.aiops
 | 当前执行模式 | 同步 + Spring AI 自动 Tool Calling | 先验证 MVP 工具闭环 |
 | Runtime 2.0 | 自建 User-Controlled Loop | 完整控制状态、消息、恢复和预算 |
 | 任务事实来源 | MySQL | 持久化状态一致性 |
-| 分布式协调 | Redis + MQ（规划） | 协调和分发，不替代任务事实源 |
+| 分布式协调 | Redis + RabbitMQ + MySQL fencing（已实现核心） | 协调和分发，不替代任务事实源 |
 | 生产变更 | 人工审批 + 受控执行 | 禁止模型直接执行高风险操作 |
 
 ## 12. Definition of Done
@@ -422,7 +432,7 @@ com.example.aiops
 
 ## 13. 当前基线与 AI 接续提示
 
-当前代码基线以当前目标分支为准：feature/iteration-3-lifecycle-recovery。Iteration 1/2 已实现；Iteration 3 生命周期与恢复基础能力已实现。最终 DoD 以最新分支 HEAD 的 Maven Verify 和集成测试结果为准。
+当前代码基线以当前目标分支为准：feature/iteration-5-production-reliability。Iteration 1-5 核心能力已实现；Iteration 5 的 DLQ 人工 Replay API/RBAC、OpenTelemetry 全链路 Trace 和生产告警仍未完成。最终 DoD 以最新分支 HEAD 的 Maven Verify 和集成测试结果为准。
 
 推荐 AI 接续提示：
 
