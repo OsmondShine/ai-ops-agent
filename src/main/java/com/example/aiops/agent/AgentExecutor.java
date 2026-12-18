@@ -89,8 +89,8 @@ public class AgentExecutor {
                 try {
                     Thread.sleep(delay);
                 } catch (InterruptedException interrupted) {
-                    lifecycleService.completeRetryWait(runId);
                     Thread.currentThread().interrupt();
+                    lifecycleService.completeRetryWait(runId);
                     throw new IllegalStateException("Interrupted during Agent retry backoff", interrupted);
                 }
                 parentRunId = runId;
@@ -167,7 +167,7 @@ public class AgentExecutor {
             String name = current.getClass().getSimpleName().toLowerCase();
             if (name.contains("sockettimeoutexception") || name.contains("timeoutexception") || name.contains("connectexception")
                     || name.contains("resourceaccessexception") || name.contains("httpservererror")
-                    || name.contains("ratelimit") || name.contains("apitimeout")
+                    || name.contains("ratelimit") || name.contains("toomanyrequests") || name.contains("apitimeout")
                     || name.contains("connectionexception") || name.contains("temporarilyunavailable")
                     || name.contains("internalserverexception") || name.contains("serviceunavailable")) return true;
         }
