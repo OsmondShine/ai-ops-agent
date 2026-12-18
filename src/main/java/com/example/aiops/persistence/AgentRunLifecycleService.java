@@ -1,5 +1,6 @@
 package com.example.aiops.persistence;
 
+import com.example.aiops.context.ToolExecutionContext;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -13,10 +14,13 @@ import tools.jackson.databind.json.JsonMapper;
 public class AgentRunLifecycleService {
     private final JdbcTemplate jdbc;
     private final JsonMapper jsonMapper;
+    private final AgentRunPersistenceService persistence;
 
-    public AgentRunLifecycleService(JdbcTemplate jdbc, JsonMapper jsonMapper) {
+    public AgentRunLifecycleService(JdbcTemplate jdbc, JsonMapper jsonMapper,
+                                     AgentRunPersistenceService persistence) {
         this.jdbc = jdbc;
         this.jsonMapper = jsonMapper;
+        this.persistence = persistence;
     }
 
     @Transactional
@@ -112,7 +116,7 @@ public class AgentRunLifecycleService {
                            error_message='Run interrupted by process restart',
                            completed_at=CURRENT_TIMESTAMP(6), recovery_count=recovery_count+1,
                            version=version+1
-                     WHERE run_id=? AND status IN ('RUNNING','CANCEL_REQUESTED')
+                     WHERE run_id=? AND status IN ('RUNNING','CANCEL_REQUESTED','RETRY_WAIT')
                     """, runId);
             appendEvent(runId, "RUN_RECOVERY_FAILED", Map.of(
                     "reason", "PROCESS_RESTARTED", "policy", "conservative_no_replay"));
@@ -121,6 +125,26 @@ public class AgentRunLifecycleService {
     }
 
  
+    /**
+     * Creates the retry Run and links it to its parent in one transaction.
+     * A failed precondition cannot leave behind an orphan retry Run.
+     */
+    @Transactional
+    public int createRetryRun(String retryRunId, String parentRunId, ToolExecutionContext caller,
+            String description, Object request, Instant deadline, String idempotencyKey, String requestHash) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            persistence.createRun(retryRunId, caller, description, request);
+        } else {
+            AgentRunPersistenceService.RunSubmission submission = persistence.createRunIdempotent(
+                    retryRunId, caller, description, request, idempotencyKey, requestHash);
+            if (!submission.runId().equals(retryRunId)) {
+                throw new AgentRunAlreadySubmittedException(submission.runId());
+            }
+        }
+        persistence.setRunDeadline(retryRunId, deadline);
+        return linkRetry(parentRunId, retryRunId, caller.tenantId(), caller.userId());
+    }
+
     @Transactional
     public int linkRetry(String originalRunId, String retryRunId, String tenantId, String userId) {
         List<RetryParent> parents = jdbc.query("""
