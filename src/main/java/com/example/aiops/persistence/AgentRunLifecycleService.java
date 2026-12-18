@@ -158,7 +158,7 @@ public class AgentRunLifecycleService {
     public int createRetryRun(String retryRunId, String parentRunId, ToolExecutionContext caller,
             String description, Object request, Instant deadline, String idempotencyKey, String requestHash) {
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
-            persistence.createRun(retryRunId, caller, description, request);
+            persistence.createRunWithDeadline(retryRunId, caller, description, request, deadline);
         } else {
             AgentRunPersistenceService.RunSubmission submission = persistence.createRunIdempotent(
                     retryRunId, caller, description, request, idempotencyKey, requestHash, deadline);
@@ -166,7 +166,6 @@ public class AgentRunLifecycleService {
                 throw new AgentRunAlreadySubmittedException(submission.runId());
             }
         }
-        persistence.setRunDeadline(retryRunId, deadline);
         return linkRetry(parentRunId, retryRunId, caller.tenantId(), caller.userId());
     }
 
