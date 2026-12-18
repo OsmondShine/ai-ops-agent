@@ -5,6 +5,12 @@ import com.example.aiops.agent.AgentRequest;
 import com.example.aiops.agent.AgentResponse;
 import com.example.aiops.context.OpsCallerContextProvider;
 import com.example.aiops.context.ToolExecutionContext;
+import com.example.aiops.config.properties.AgentProperties;
+import com.example.aiops.distributed.AgentRunSubmitService;
+import java.time.Instant;
+import java.util.Map;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import com.example.aiops.persistence.AgentRunDetailResponse;
 import com.example.aiops.persistence.AgentRunQueryService;
 import com.example.aiops.persistence.AgentRunPageResponse;
@@ -28,13 +34,18 @@ public class OpsAgentController {
     private final AgentExecutor agentExecutor;
     private final AgentRunQueryService runQueryService;
     private final OpsCallerContextProvider contextProvider;
+    private final AgentRunSubmitService submitService;
+    private final AgentProperties properties;
 
     public OpsAgentController(AgentExecutor agentExecutor,
                               AgentRunQueryService runQueryService,
-                              OpsCallerContextProvider contextProvider) {
+                              OpsCallerContextProvider contextProvider,
+                              AgentRunSubmitService submitService, AgentProperties properties) {
         this.agentExecutor = agentExecutor;
         this.runQueryService = runQueryService;
         this.contextProvider = contextProvider;
+        this.submitService = submitService;
+        this.properties = properties;
     }
 
     @PostMapping(value = "/diagnose", consumes = MediaType.APPLICATION_JSON_VALUE,
@@ -56,6 +67,27 @@ public class OpsAgentController {
             }
             throw new AgentRunConflictException("Idempotent request already exists; runId=" + duplicate.runId());
         }
+    }
+
+
+    /** Asynchronous distributed submission; the Run and Outbox row commit atomically. */
+    @PostMapping(value = "/diagnose/async", consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Map<String, Object>> diagnoseAsync(@Valid @RequestBody AgentRequest request) {
+        ToolExecutionContext caller = contextProvider.current();
+        caller.requireService(request.serviceName());
+        int lookback = request.lookbackMinutes() == null
+                ? properties.getDefaultLookbackMinutes() : request.lookbackMinutes();
+        if (lookback < 1 || lookback > properties.getMaxLookbackMinutes()) {
+            throw new IllegalArgumentException("lookbackMinutes out of allowed range");
+        }
+        ToolExecutionContext executionContext = caller.withMaxLookbackMinutes(lookback);
+        String runId = submitService.submit(executionContext, request.serviceName(), request.question(),
+                lookback, Instant.now().plusSeconds(properties.getMaxExecutionSeconds()));
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(Map.of(
+                "taskId", runId, "status", "QUEUED",
+                "statusUrl", "/api/ops/agent/" + runId,
+                "message", "Run accepted and queued for distributed execution"));
     }
 
     @GetMapping(value = "/runs", produces = MediaType.APPLICATION_JSON_VALUE)
