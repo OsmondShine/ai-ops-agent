@@ -82,7 +82,7 @@ POST /api/ops/agent/{taskId}/retry
 - Tool 执行失败当前作为 Tool Result 返回给 LLM 做证据缺口处理，不由 AgentExecutor 自动重放工具。
 - 默认最多自动重试 2 次，初始退避 500ms，指数增长并受 4s 上限约束；总 Attempt 数仍受根链 3 次限制。
 - 退避期间状态为 RETRY_WAIT，持久化 retry_at 和 RUN_RETRY_WAIT Event；等待结束后，在新 Attempt 创建事务内将父 Run 从 RETRY_WAIT 收敛为 FAILED 并关联子 Run。取消可在该事务提交前将 RETRY_WAIT 收敛为 CANCELLED，从而阻止新 Attempt。
-- 退避是同步等待，会占用 HTTP 请求线程；这不是后台调度器。进程在退避期间崩溃时，不自动恢复重放。
+- 退避由本地单线程 ScheduledThreadPoolExecutor 延迟执行，最多接受 128 个待等待项；HTTP 请求仍同步等待结果，因此仍会占用请求线程。这不是持久化后台 Worker。进程在退避期间崩溃时，不自动恢复重放。
 
 ## 5. 请求幂等
 
