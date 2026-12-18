@@ -19,6 +19,7 @@ public record AgentRunDetailResponse(
         int attemptNo,
         int recoveryCount,
         Instant deadlineAt,
+        Instant retryAt,
         String finalAnswer,
         String errorCode,
         String errorMessage,
