@@ -62,12 +62,25 @@ public class AgentExecutor {
     /** Bounded synchronous retry policy. Every retry is a new durable Run Attempt. */
     public AgentResponse execute(AgentRequest request, String retryOfRunId, String idempotencyKey) {
         String parentRunId = retryOfRunId;
+        ToolExecutionContext caller = contextProvider.current();
         for (int retry = 0; ; retry++) {
             String runId = UUID.randomUUID().toString();
             try {
-                return executeAttempt(request, parentRunId, retry == 0 ? idempotencyKey : null, runId);
+                AgentResponse response = executeAttempt(request, parentRunId,
+                        retry == 0 ? idempotencyKey : null, runId);
+                if (retry > 0 && idempotencyKey != null && !idempotencyKey.isBlank()) {
+                    persistenceService.updateIdempotentRun(caller.tenantId(), caller.userId(),
+                            idempotencyKey, response.taskId());
+                }
+                return response;
             } catch (RuntimeException ex) {
-                if (retry >= properties.getMaxAutomaticRetries() || !isTransientFailure(ex)) throw ex;
+                if (retry >= properties.getMaxAutomaticRetries() || !isTransientFailure(ex)) {
+                    if (retry > 0 && idempotencyKey != null && !idempotencyKey.isBlank()) {
+                        persistenceService.updateIdempotentRun(caller.tenantId(), caller.userId(),
+                                idempotencyKey, runId);
+                    }
+                    throw ex;
+                }
                 long delay = retryDelayMillis(retry);
                 lifecycleService.scheduleRetryWait(runId, delay);
                 log.warn("Transient Agent failure; scheduling bounded retry: runId={}, retry={}, delayMs={}, cause={}",
