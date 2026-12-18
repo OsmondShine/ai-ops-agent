@@ -4,6 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.example.aiops.context.ToolExecutionContext;
+import com.example.aiops.distributed.AgentRunSubmitService;
+import com.example.aiops.distributed.AgentRunLeaseService;
+import com.example.aiops.distributed.WorkerLeaseContext;
+import java.time.Duration;
+import org.springframework.jdbc.core.JdbcTemplate;
 import java.time.Instant;
 import com.example.aiops.persistence.AgentRunLifecycleService;
 import com.example.aiops.persistence.RunCancelledException;
@@ -43,6 +48,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
         AgentRunPersistenceService.class,
         AgentRunQueryService.class,
         AgentRunLifecycleService.class,
+        AgentRunSubmitService.class,
+        AgentRunLeaseService.class,
         AgentPersistenceIntegrationTest.JacksonTestConfiguration.class
 })
 class AgentPersistenceIntegrationTest {
@@ -71,6 +78,15 @@ class AgentPersistenceIntegrationTest {
 
     @Autowired
     private AgentRunLifecycleService lifecycleService;
+
+    @Autowired
+    private AgentRunSubmitService submitService;
+
+    @Autowired
+    private AgentRunLeaseService leaseService;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     @Test
     void persistsSuccessfulRunStepsMessagesAndEvents() {
@@ -581,6 +597,76 @@ class AgentPersistenceIntegrationTest {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+
+    @Test
+    void atomicallyQueuesOutboxAndFencesExpiredWorkerAfterReclaim() {
+        ToolExecutionContext caller = caller("tenant-distributed", "user-distributed");
+        String runId = submitService.submit(caller, "gateway", "Check latency", 30,
+                Instant.now().plusSeconds(300), null).runId();
+
+        assertThat(jdbc.queryForObject("SELECT status FROM agent_run WHERE run_id=?", String.class, runId))
+                .isEqualTo("QUEUED");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM agent_outbox WHERE aggregate_id=? AND status='PENDING'",
+                Integer.class, runId)).isEqualTo(1);
+
+        String oldOwner = "worker-old";
+        Long oldToken = leaseService.claim(runId, oldOwner, Duration.ofSeconds(30));
+        assertThat(oldToken).isEqualTo(1L);
+
+        jdbc.update("UPDATE agent_run SET lease_until=TIMESTAMPADD(SECOND,-1,CURRENT_TIMESTAMP(6)) WHERE run_id=?",
+                runId);
+        WorkerLeaseContext.bind(runId, oldOwner, oldToken);
+        try {
+            assertThatThrownBy(() -> persistenceService.startStep(runId, "LLM", "stale-write", Map.of()))
+                    .isInstanceOf(AgentRunConflictException.class);
+        } finally {
+            WorkerLeaseContext.clear();
+        }
+
+        jdbc.update("UPDATE agent_run SET status='QUEUED',lease_owner=NULL,lease_until=NULL WHERE run_id=?", runId);
+        String newOwner = "worker-new";
+        Long newToken = leaseService.claim(runId, newOwner, Duration.ofSeconds(30));
+        assertThat(newToken).isEqualTo(2L);
+
+        WorkerLeaseContext.bind(runId, oldOwner, oldToken);
+        try {
+            assertThatThrownBy(() -> persistenceService.startStep(runId, "LLM", "old-token-write", Map.of()))
+                    .isInstanceOf(AgentRunConflictException.class);
+        } finally {
+            WorkerLeaseContext.clear();
+        }
+
+        WorkerLeaseContext.bind(runId, newOwner, newToken);
+        try {
+            persistenceService.completeRun(runId, "fenced worker completed");
+        } finally {
+            WorkerLeaseContext.clear();
+        }
+        leaseService.release(runId, newOwner, newToken);
+        assertThat(jdbc.queryForObject("SELECT status FROM agent_run WHERE run_id=?", String.class, runId))
+                .isEqualTo("SUCCEEDED");
+        assertThat(jdbc.queryForObject("SELECT lease_owner FROM agent_run WHERE run_id=?", String.class, runId))
+                .isNull();
+    }
+
+    @Test
+    void queuedSubmissionUsesCallerScopedIdempotency() {
+        ToolExecutionContext caller = caller("tenant-idem", "user-idem");
+        Instant deadline = Instant.now().plusSeconds(300);
+        AgentRunSubmitService.Submission first = submitService.submit(
+                caller, "gateway", "Check latency", 30, deadline, "async-key-1");
+        AgentRunSubmitService.Submission replay = submitService.submit(
+                caller, "gateway", "Check latency", 30, deadline.plusSeconds(10), "async-key-1");
+
+        assertThat(first.replay()).isFalse();
+        assertThat(replay.replay()).isTrue();
+        assertThat(replay.runId()).isEqualTo(first.runId());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM agent_run WHERE run_id=?",
+                Integer.class, first.runId())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM agent_outbox WHERE aggregate_id=?",
+                Integer.class, first.runId())).isEqualTo(1);
     }
 
     private ToolExecutionContext caller(String tenantId, String userId) {
