@@ -47,6 +47,38 @@ class AgentExecutorRetryTest {
     }
 
 
+
+    @Test
+    void successfulAutomaticRetryMovesIdempotencyKeyToFinalAttempt() {
+        AgentExecutionEngine engine = mock(AgentExecutionEngine.class);
+        OpsCallerContextProvider callerProvider = mock(OpsCallerContextProvider.class);
+        AgentRunPersistenceService persistence = mock(AgentRunPersistenceService.class);
+        AgentRunLifecycleService lifecycle = mock(AgentRunLifecycleService.class);
+        ToolExecutionContext caller = new ToolExecutionContext("tenant-a", "user-a", "test",
+                Set.of("OPS_METRICS_READ"), Set.of("default"), Set.of("gateway"), 30, "task");
+        when(callerProvider.current()).thenReturn(caller);
+        when(persistence.createRunIdempotent(anyString(), any(), anyString(), any(),
+                eq("diagnose-key"), anyString(), any()))
+                .thenAnswer(inv -> new AgentRunPersistenceService.RunSubmission(inv.getArgument(0), true));
+        when(engine.execute(anyString(), any(), anyString(), anyString(), any()))
+                .thenThrow(new LlmInvocationException("provider timeout", new SocketTimeoutException()))
+                .thenReturn("Recovered answer");
+        AgentProperties properties = new AgentProperties();
+        properties.setRetryInitialDelayMillis(1);
+        properties.setRetryMaxDelayMillis(1);
+        AgentExecutor executor = new AgentExecutor(engine, callerProvider, properties, persistence, lifecycle);
+
+        AgentResponse response = executor.execute(
+                new AgentRequest("gateway", "Check latency", 30), null, "diagnose-key");
+
+        verify(persistence).updateIdempotentRun(
+                "tenant-a", "user-a", "diagnose-key", response.taskId());
+        verify(persistence).createRunIdempotent(anyString(), any(), anyString(), any(),
+                eq("diagnose-key"), anyString(), any());
+        verify(lifecycle).createRetryRun(anyString(), anyString(), any(), anyString(), any(),
+                any(), isNull(), anyString());
+    }
+
     @Test
     void doesNotRetryDatabaseFailuresEvenWhenTheirCauseLooksLikeATimeout() {
         AgentExecutionEngine engine = mock(AgentExecutionEngine.class);
