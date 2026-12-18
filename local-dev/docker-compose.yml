@@ -1,6 +1,21 @@
 name: aiops-local
 
 services:
+  # Iteration 4 MQ：默认不启动，启用分布式 Worker 时使用 --profile distributed。
+  rabbitmq:
+    profiles: ["distributed"]
+    image: rabbitmq:4.0-management
+    container_name: aiops-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: aiops
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-change-me}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    restart: unless-stopped
+
   prometheus:
     image: prom/prometheus:v3.1.0
     container_name: aiops-prometheus
@@ -132,4 +147,5 @@ services:
 volumes:
   # 命名卷由 Docker 管理，随 Docker Desktop 启动自动恢复，不受外接盘挂载状态影响
   filebeat-data:
+  rabbitmq-data:
 
