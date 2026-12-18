@@ -29,6 +29,8 @@ public class DistributedRuntimeMetrics {
         capacityDeferred = registry.counter("aiops.worker.tenant.capacity.deferred");
         outboxPublished = registry.counter("aiops.outbox.published");
         outboxPublishFailed = registry.counter("aiops.outbox.publish.failed");
+        cancelled = registry.counter("aiops.worker.cancelled");
+        timedOut = registry.counter("aiops.worker.timed.out");
         leaseLost = registry.counter("aiops.worker.lease.lost");
         fenced = registry.counter("aiops.worker.fencing.rejected");
         registry.gauge("aiops.worker.active", activeWorkers);
@@ -45,6 +47,8 @@ public class DistributedRuntimeMetrics {
     public void workerFinished() { activeWorkers.updateAndGet(v -> Math.max(0, v - 1)); }
     public void workerSucceeded() { succeeded.increment(); }
     public void workerFailed() { failed.increment(); }
+    public void workerCancelled() { cancelled.increment(); }
+    public void workerTimedOut() { timedOut.increment(); }
     public void retryScheduled() { retries.increment(); }
     public void duplicateDelivery() { duplicateDeliveries.increment(); }
     public void tenantCapacityDeferred() { capacityDeferred.increment(); }
