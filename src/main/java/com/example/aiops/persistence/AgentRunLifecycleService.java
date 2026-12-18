@@ -98,6 +98,7 @@ public class AgentRunLifecycleService {
                 (rs, n) -> rs.getString(1), runId);
         if (states.isEmpty()) throw new AgentRunNotFoundException(runId);
         if ("CANCELLED".equals(states.getFirst())) throw new RunCancelledException(runId);
+        if ("FAILED".equals(states.getFirst()) || "TIMED_OUT".equals(states.getFirst())) return;
         if (!"RETRY_WAIT".equals(states.getFirst())) {
             throw new AgentRunConflictException("Run is not waiting for retry");
         }
@@ -187,10 +188,10 @@ public class AgentRunLifecycleService {
         if (retryCount >= 2) throw new AgentRunConflictException("Maximum retry attempts exceeded");
         List<String> activeAttempts = jdbc.query("""
                 SELECT run_id FROM agent_run
-                 WHERE (run_id=? OR retry_root_run_id=?)
+                 WHERE (run_id=? OR retry_root_run_id=?) AND run_id<>?
                    AND status IN ('PENDING','QUEUED','RUNNING','WAITING_APPROVAL','RETRY_WAIT','CANCEL_REQUESTED')
                  FOR UPDATE
-                """, (rs, n) -> rs.getString(1), rootRunId, rootRunId);
+                """, (rs, n) -> rs.getString(1), rootRunId, rootRunId, originalRunId);
         if (!activeAttempts.isEmpty()) {
             throw new AgentRunConflictException("An Attempt in this retry chain is still active");
         }
@@ -202,8 +203,18 @@ public class AgentRunLifecycleService {
                 originalRunId, tenantId, userId);
         if (parents.isEmpty()) throw new AgentRunNotFoundException(originalRunId);
         AgentRunStatus parentStatus = AgentRunStatus.valueOf(parents.getFirst().status());
-        if (parentStatus != AgentRunStatus.FAILED && parentStatus != AgentRunStatus.TIMED_OUT) {
-            throw new AgentRunConflictException("Only FAILED or TIMED_OUT runs can be retried");
+        if (parentStatus == AgentRunStatus.CANCELLED) throw new RunCancelledException(originalRunId);
+        if (parentStatus != AgentRunStatus.FAILED && parentStatus != AgentRunStatus.TIMED_OUT
+                && parentStatus != AgentRunStatus.RETRY_WAIT) {
+            throw new AgentRunConflictException("Only FAILED, TIMED_OUT or RETRY_WAIT runs can be retried");
+        }
+        if (parentStatus == AgentRunStatus.RETRY_WAIT) {
+            int ready = jdbc.update("""
+                    UPDATE agent_run SET status='FAILED', retry_at=NULL, version=version+1
+                     WHERE run_id=? AND status='RETRY_WAIT'
+                    """, originalRunId);
+            if (ready != 1) throw new AgentRunConflictException("Retry wait state changed concurrently");
+            appendEvent(originalRunId, "RUN_RETRY_READY", Map.of());
         }
         int changedRoot = jdbc.update("""
                 UPDATE agent_run SET retry_count=retry_count+1, version=version+1
