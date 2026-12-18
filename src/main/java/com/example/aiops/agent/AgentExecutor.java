@@ -80,6 +80,7 @@ public class AgentExecutor {
         try {
             persistenceService.createRun(taskId, context, request.question(), requestSnapshot);
             runCreated = true;
+            persistenceService.setRunDeadline(taskId, createdAt.plusSeconds(properties.getMaxExecutionSeconds()));
             if (retryOfRunId != null) {
                 lifecycleService.linkRetry(retryOfRunId, taskId, context.tenantId(), context.userId());
             }
