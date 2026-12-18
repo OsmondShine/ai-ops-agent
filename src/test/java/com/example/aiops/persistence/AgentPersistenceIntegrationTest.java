@@ -766,7 +766,7 @@ class AgentPersistenceIntegrationTest {
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("Tenant task queue is full");
 
-        AgentRunSubmitService globalLimited = new AgentRunSubmitService(jdbc,testJsonMapper,2,10,1);
+        AgentRunSubmitService globalLimited = new AgentRunSubmitService(jdbc,testJsonMapper,2,10,2);
         globalLimited.submit(caller("tenant-global-one","user-one"),"gateway","first",30,
                 Instant.now().plusSeconds(300),null);
         assertThatThrownBy(() -> globalLimited.submit(caller("tenant-global-two","user-two"),"gateway","second",30,
