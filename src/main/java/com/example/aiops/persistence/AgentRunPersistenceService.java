@@ -70,12 +70,14 @@ public class AgentRunPersistenceService {
 
     @Transactional
     public StepRef startStep(String runId, String stepType, String name, Object input, String toolCallId) {
-        Integer nextStepNo = jdbcTemplate.queryForObject(
-                "SELECT next_step_no FROM agent_run WHERE run_id = ? FOR UPDATE",
-                Integer.class, runId);
-        if (nextStepNo == null) {
-            throw new IllegalStateException("Agent run not found: " + runId);
+        List<RunStepCounter> counters = jdbcTemplate.query("""
+                SELECT status, next_step_no FROM agent_run WHERE run_id=? FOR UPDATE
+                """, (rs, n) -> new RunStepCounter(rs.getString("status"), rs.getInt("next_step_no")), runId);
+        if (counters.isEmpty()) throw new IllegalStateException("Agent run not found: " + runId);
+        if (!"RUNNING".equals(counters.getFirst().status())) {
+            throw new AgentRunConflictException("Cannot start a Step while Run is " + counters.getFirst().status());
         }
+        int nextStepNo = counters.getFirst().nextStepNo();
         jdbcTemplate.update("""
                 UPDATE agent_run
                    SET next_step_no = next_step_no + 1,
@@ -280,6 +282,8 @@ public class AgentRunPersistenceService {
     }
 
     private record RunLifecycleRow(String status, Instant deadlineAt) {}
+
+    private record RunStepCounter(String status, int nextStepNo) {}
 
     public record StepRef(String stepId, String runId, int stepNo) {
     }
