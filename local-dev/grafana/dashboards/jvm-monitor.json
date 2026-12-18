@@ -62,7 +62,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(max by (id) (jvm_memory_used_bytes{area=\"heap\",application=~\"$application\"})) / sum(max(jvm_gc_max_data_size_bytes{application=~\"$application\"})) * 100",
+          "expr": "sum(max by (id) (jvm_memory_used_bytes{area=\"heap\",application=~\"$application\"})) / sum(jvm_memory_max_bytes{area=\"heap\",application=~\"$application\"} > 0) * 100",
           "legendFormat": "value",
           "instant": true,
           "range": false
@@ -127,8 +127,8 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max(jvm_gc_overhead{application=~\"$application\"}) * 100",
-          "legendFormat": "value",
+          "expr": "sum(rate(jvm_gc_pause_seconds_sum{application=~\"$application\"}[$__rate_interval])) * 100",
+          "legendFormat": "GC 时间占比",
           "instant": true,
           "range": false
         }
@@ -378,7 +378,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(max by (id) (jvm_memory_used_bytes{area=\"heap\",application=~\"$application\"})) / sum(max(jvm_gc_max_data_size_bytes{application=~\"$application\"})) * 100",
+          "expr": "sum(max by (id) (jvm_memory_used_bytes{area=\"heap\",application=~\"$application\"})) / sum(jvm_memory_max_bytes{area=\"heap\",application=~\"$application\"} > 0) * 100",
           "legendFormat": "堆使用率"
         }
       ],
@@ -451,8 +451,8 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max by (gc) (rate(jvm_gc_pause_seconds_count{application=~\"$application\"}[$__rate_interval]))",
-          "legendFormat": "{{gc}}"
+          "expr": "sum by (action) (rate(jvm_gc_pause_seconds_count{application=~\"$application\"}[$__rate_interval]))",
+          "legendFormat": "{{action}}"
         }
       ],
       "fieldConfig": {
@@ -507,8 +507,8 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max by (gc) (rate(jvm_gc_pause_seconds_sum{application=~\"$application\"}[$__rate_interval]))",
-          "legendFormat": "{{gc}}"
+          "expr": "sum by (action) (rate(jvm_gc_pause_seconds_sum{application=~\"$application\"}[$__rate_interval]))",
+          "legendFormat": "{{action}}"
         }
       ],
       "fieldConfig": {
@@ -665,7 +665,7 @@
     {
       "id": 11,
       "type": "timeseries",
-      "title": "GC 后存活对象 vs 堆上限",
+      "title": "堆内存已用 vs 堆上限",
       "description": "**泄漏检测的核心图**。两条线平行 = 健康；存活线持续逼近上限 = 泄漏，迟早 OOM。用 jvm_memory_used_after_last_gc_bytes 而不是 jvm_gc_live_data_size_bytes——后者在 G1 下恒为 0，是坑。",
       "datasource": {
         "type": "prometheus",
@@ -680,12 +680,12 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max(jvm_memory_used_after_last_gc_bytes{area=\"heap\",id=~\".*(Old|Tenured).*\",application=~\"$application\"})",
-          "legendFormat": "GC 后老年代存活"
+          "expr": "sum(jvm_memory_used_bytes{area=\"heap\",application=~\"$application\"})",
+          "legendFormat": "堆已用"
         },
         {
           "refId": "B",
-          "expr": "max(jvm_gc_max_data_size_bytes{application=~\"$application\"})",
+          "expr": "sum(jvm_memory_max_bytes{area=\"heap\",application=~\"$application\"} > 0)",
           "legendFormat": "堆上限"
         }
       ],
@@ -933,8 +933,8 @@
         },
         {
           "refId": "B",
-          "expr": "max(rate(jvm_classes_loaded_count_classes_total{application=~\"$application\"}[$__rate_interval]))",
-          "legendFormat": "加载速率"
+          "expr": "max(rate(jvm_classes_unloaded_classes_total{application=~\"$application\"}[$__rate_interval]))",
+          "legendFormat": "卸载速率"
         }
       ],
       "fieldConfig": {

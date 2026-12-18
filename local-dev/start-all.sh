@@ -106,6 +106,30 @@ docker_disk_writable() {
   esac
 }
 
+# 更可靠的只读探测：往容器的可写层里写一个真实文件。
+#
+# 为什么需要第二个探测：docker create 只写容器元数据，有些只读状态下
+# 它仍然成功（容器元数据在 daemon 内存里，落盘是异步的），探测会漏判。
+# 而容器可写层就落在 Docker.raw 上，read-only 时必定失败。
+#
+# 用 exec 而不是新起 run：不需要拉镜像、不需要挂载，起步快，也不会
+# 因为 compose 容器本身没起来而误判。
+docker_disk_writable_strict() {
+  local out
+  for n in aiops-prometheus aiops-es aiops-grafana aiops-kibana; do
+    # 优先用已在运行的容器做探测
+    if [ "$(docker inspect -f '{{.State.Running}}' "$n" 2>/dev/null)" = "true" ]; then
+      out=$(docker exec "$n" sh -c 'echo probe > /tmp/__aiops_probe && rm -f /tmp/__aiops_probe' 2>&1)
+      case "$out" in
+        *"read-only file system"*|*"Read-only file system"*) return 1 ;;
+        *) return 0 ;;
+      esac
+    fi
+  done
+  # 没有运行中的容器时，退回用 create 探测
+  return 2
+}
+
 need_cmd() { command -v "$1" >/dev/null 2>&1; }
 
 find_k3d() {
@@ -335,6 +359,33 @@ restart_docker_engine() {
   printf '\n'; die "Docker 引擎重启后 15 分钟仍未就绪"
 }
 
+# 引擎重启后必须确认磁盘真的可写。
+#
+# 坑：docker info 返回成功 ≠ Docker.raw 可写。外接卷掉盘时，Docker 会把
+# 虚拟磁盘 remount 成只读，引擎照样起来、docker info 照样成功，但任何
+# 写操作（docker create / 容器启动）都会报 "read-only file system"。
+# 此时如果继续往下走，compose up 会静默失败，容器保持 Exited —— 这正是
+# "每次执行 start-all.sh 都启动不成功"的直接原因。
+# 所以引擎就绪后必须做一次真实的写探测，不通过就再重启一次引擎。
+ensure_docker_writable() {
+  local attempt=0 rc
+  while [ "$attempt" -lt 3 ]; do
+    attempt=$((attempt + 1))
+    # 宽松探测（docker create）
+    if docker_disk_writable; then
+      # 严格探测（容器可写层真实写文件），只在有运行容器时有效
+      docker_disk_writable_strict; rc=$?
+      if [ "$rc" -eq 0 ] || [ "$rc" -eq 2 ]; then
+        [ "$attempt" -gt 1 ] && ok "Docker 虚拟磁盘已恢复可写（第 ${attempt} 次探测）"
+        return 0
+      fi
+    fi
+    warn "Docker 虚拟磁盘仍为只读（第 ${attempt}/3 次探测失败），再次重启引擎"
+    restart_docker_engine "磁盘只读，重启引擎以重新打开 Docker.raw"
+  done
+  die "Docker 虚拟磁盘 3 次重启后仍为只读，请检查外接盘 $DATA_ROOT 是否正常挂载"
+}
+
 if docker info >/dev/null 2>&1; then
   if [ "$VOLUME_WAS_MISSING" = "1" ]; then
     restart_docker_engine "数据卷刚重新挂载，Docker 虚拟磁盘句柄已失效，必须重启引擎"
@@ -353,6 +404,11 @@ else
   done
 fi
 
+# 无论上面走的是哪条分支，最后都要确认磁盘真的可写。
+# 引擎刚起来 + 卷刚挂载的组合下，docker info 会成功但磁盘仍是只读的，
+# 不做这一步探测，第 5 步 compose up 会静默失败，容器停在 Exited。
+ensure_docker_writable
+
 # ---------- 3. k3d 集群 ----------
 step "确保 k3d 集群 $CLUSTER_NAME"
 
@@ -361,9 +417,22 @@ K3D=$(find_k3d) || die "找不到 k3d 二进制（期望在 $DATA_ROOT/bin/k3d�
 if "$K3D" cluster list 2>/dev/null | awk 'NR>1{print $1}' | grep -qx "$CLUSTER_NAME"; then
   if ! "$K3D" cluster list 2>/dev/null | awk -v c="$CLUSTER_NAME" '$1==c{print $2}' | grep -q '^1/1'; then
     warn "集群存在但 server 未就绪，尝试启动"
-    "$K3D" cluster start "$CLUSTER_NAME" >/dev/null 2>&1 || true
+    # 注意：不能在这里用 || true 把失败吞掉。
+    # 之前吞掉错误后紧接着 ok "集群已存在"，脚本会假装成功往下走，
+    # 直到第 4 步等 K8s API 超时才 die —— 表现为"启动卡在第 3 步"。
+    "$K3D" cluster start "$CLUSTER_NAME" >/dev/null 2>&1 \
+      || die "k3d 集群启动失败，可手动执行：$K3D cluster start $CLUSTER_NAME"
+    # cluster start 返回后 server 容器可能还在拉起，等它真正就绪
+    K3D_READY=0
+    for _ in $(seq 1 60); do
+      if "$K3D" cluster list 2>/dev/null | awk -v c="$CLUSTER_NAME" '$1==c{print $2}' | grep -q '^1/1'; then
+        K3D_READY=1; break
+      fi
+      sleep 3
+    done
+    [ "$K3D_READY" = "1" ] || die "k3d 集群启动超时，可手动执行：$K3D cluster start $CLUSTER_NAME"
   fi
-  ok "集群已存在"
+  ok "集群已就绪"
 else
   mkdir -p "$DATA_ROOT/k3d-storage"
   "$K3D" cluster create "$CLUSTER_NAME" \
@@ -438,8 +507,37 @@ step "启动 Prometheus、Elasticsearch、Grafana、Kibana"
 
 mkdir -p "$DATA_ROOT/grafana-data" && chmod 777 "$DATA_ROOT/grafana-data" 2>/dev/null || true
 
-( cd "$SCRIPT_DIR" && docker compose up -d >/dev/null 2>&1 ) \
+# ES / Prometheus / Grafana 的数据目录都是 bind mount 到外接盘
+# /Volumes/AIOpsData 的。外接盘掉盘又重新挂载后，宿主机的挂载点虽然回来了，
+# 但容器内记录的旧 bind mount 源路径 inode 已经失效 —— 这时
+# `docker compose up -d` 认为"配置没变、容器已存在"，不会重建容器，
+# 结果就是容器带着失效的挂载启动、立刻退出，状态永远停在 exited。
+#
+# --force-recreate 强制重建容器，让 Docker 重新解析 bind mount 源路径，
+# 绑定到当前有效的挂载点。数据都在卷里，重建不丢数据。
+( cd "$SCRIPT_DIR" && docker compose up -d --force-recreate >/dev/null 2>&1 ) \
+  || ( cd "$SCRIPT_DIR" && docker compose up -d >/dev/null 2>&1 ) \
   || die "docker compose 启动失败，请检查 $SCRIPT_DIR/docker-compose.yml"
+
+# 兜底：compose up 之后强制确认容器真的在 running。
+#
+# docker compose stop 会把容器标记成"用户主动停止"，该标记持久化在容器
+# 元数据里，之后无论重启 Docker 引擎还是 compose up 都不会自动拉起。
+# restart: unless-stopped 对这种情况按设计就是不拉起，只能显式 start。
+# 这也是"每次执行 start-all.sh 都启动不成功"的另一个直接原因。
+CONTAINERS="aiops-prometheus aiops-es aiops-grafana aiops-kibana"
+NEED_FORCE_START=0
+for n in $CONTAINERS; do
+  s=$(docker inspect -f '{{.State.Status}}' "$n" 2>/dev/null || echo "")
+  [ "$s" = "running" ] || NEED_FORCE_START=1
+done
+if [ "$NEED_FORCE_START" = "1" ]; then
+  warn "检测到容器未处于 running 状态（掉盘或 compose stop 留下的手动停止标记），强制拉起"
+  # docker start 会清掉"手动停止"标记，之后 unless-stopped 才会重新生效
+  for n in $CONTAINERS; do
+    docker start "$n" >/dev/null 2>&1 && printf '       %s 已拉起\n' "$n"
+  done
+fi
 
 ok "容器已拉起"
 

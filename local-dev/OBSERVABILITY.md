@@ -120,10 +120,13 @@ reload：`curl -X POST http://localhost:9090/-/reload`
 
 ---
 
-## 8. 已知缺口
+## 8. 已知缺口（2026-12-16 更新）
 
-1. **k8s 未接入**：`get_k8s_pod_status` 需要 `ops.kubernetes.bearer-token`，
-   当前无 kubeconfig，AI 一旦调用该工具整体诊断会失败。要么配 token，要么在提示词里限制不查 Pod。
-2. **索引保留策略未配**：`order-*` 按天分索引但不会自动删除，需要时用 ILM 或定期清理。
-3. **launchd 常驻未生效**：`~/Library/LaunchAgents/com.local.filebeat-order.plist` 已生成，
-   但当前环境 `launchctl bootstrap` 返回 I/O error，需在真实终端重试。
+> 环境总览与最新状态请看 [`AI-OPS-ENV.md`](AI-OPS-ENV.md)，本文是接入过程的历史记录。
+
+1. **k8s 工具已停用**：token 文件（`/Volumes/AIOpsData/k8s-token`）已签发且可用，
+   但 `get_k8s_pod_status` 在 `OpsAiTools.java` 中已被注释，未注册。
+2. **索引保留策略已配置**：ILM `order-logs-policy`（hot rollover 1d/5gb → warm 2d → delete 7d），
+   索引模板 `order-message-override` 已绑定 `order-*`。
+3. **launchd 常驻已就位**：`com.togic.ticket-order.plist`（order-standalone，KeepAlive）与
+   `com.local.filebeat-order.plist`（Filebeat，KeepAlive）均在 `~/Library/LaunchAgents/`。
