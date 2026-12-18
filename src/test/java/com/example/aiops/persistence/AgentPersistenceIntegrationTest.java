@@ -697,6 +697,69 @@ class AgentPersistenceIntegrationTest {
         assertThat(leaseService.claim(runId, "worker-recovered", Duration.ofSeconds(30))).isEqualTo(2L);
     }
 
+
+    @Test
+    void durableRetryWaitIsDispatchedThroughOutbox() {
+        ToolExecutionContext caller = caller("tenant-durable-retry", "user-retry");
+        String runId = submitService.submit(caller, "gateway", "Check retry", 30,
+                Instant.now().plusSeconds(300), null).runId();
+        Long token = leaseService.claim(runId, "worker-retry", Duration.ofSeconds(30));
+        assertThat(token).isEqualTo(1L);
+
+        assertThat(retryService.scheduleRetry(runId, "worker-retry", token, 1000, 2, "LlmInvocationException"))
+                .isTrue();
+        assertThat(jdbc.queryForObject("SELECT status FROM agent_run WHERE run_id=?", String.class, runId))
+                .isEqualTo("RETRY_WAIT");
+        assertThat(jdbc.queryForObject("SELECT retry_count FROM agent_run WHERE run_id=?", Integer.class, runId))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT running_count FROM agent_tenant_runtime_limit WHERE tenant_id=?",
+                Integer.class, caller.tenantId())).isZero();
+
+        jdbc.update("UPDATE agent_run SET retry_at=TIMESTAMPADD(SECOND,-1,CURRENT_TIMESTAMP(6)) WHERE run_id=?", runId);
+        new AgentRunRetryScheduler(jdbc).dispatchDueRetries();
+
+        assertThat(jdbc.queryForObject("SELECT status FROM agent_run WHERE run_id=?", String.class, runId))
+                .isEqualTo("QUEUED");
+        assertThat(jdbc.queryForObject("SELECT status FROM agent_outbox WHERE aggregate_id=?", String.class, runId))
+                .isEqualTo("PENDING");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM agent_event WHERE run_id=? AND event_type='RUN_RETRY_READY'",
+                Integer.class, runId)).isEqualTo(1);
+    }
+
+    @Test
+    void tenantConcurrencyLimitDefersExcessWorkerClaims() {
+        ToolExecutionContext caller = caller("tenant-quota", "user-quota");
+        String first = submitService.submit(caller,"gateway","first",30,Instant.now().plusSeconds(300),null).runId();
+        String second = submitService.submit(caller,"gateway","second",30,Instant.now().plusSeconds(300),null).runId();
+        String third = submitService.submit(caller,"gateway","third",30,Instant.now().plusSeconds(300),null).runId();
+
+        assertThat(leaseService.claim(first,"worker-1",Duration.ofSeconds(30))).isEqualTo(1L);
+        assertThat(leaseService.claim(second,"worker-2",Duration.ofSeconds(30))).isEqualTo(1L);
+        assertThat(leaseService.claim(third,"worker-3",Duration.ofSeconds(30))).isNull();
+        assertThat(jdbc.queryForObject("SELECT running_count FROM agent_tenant_runtime_limit WHERE tenant_id=?",
+                Integer.class,caller.tenantId())).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT status FROM agent_run WHERE run_id=?",String.class,third))
+                .isEqualTo("QUEUED");
+    }
+
+    @Test
+    void outboxPublishPoisonRecordIsPersistedInDeadLetter() {
+        ToolExecutionContext caller = caller("tenant-outbox-dlq","user-outbox");
+        String runId = submitService.submit(caller,"gateway","publish failure",30,
+                Instant.now().plusSeconds(300),null).runId();
+        String outboxId=jdbc.queryForObject("SELECT outbox_id FROM agent_outbox WHERE aggregate_id=?",
+                String.class,runId);
+
+        outboxFailureService.recordFailure(outboxId,"AmqpConnectException",1);
+
+        assertThat(jdbc.queryForObject("SELECT status FROM agent_outbox WHERE outbox_id=?",
+                String.class,outboxId)).isEqualTo("DEAD");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM agent_outbox_dead_letter WHERE outbox_id=?",
+                Integer.class,outboxId)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM agent_event WHERE run_id=? AND event_type='OUTBOX_DEAD_LETTERED'",
+                Integer.class,runId)).isEqualTo(1);
+    }
+
     @Test
     void queuedSubmissionUsesCallerScopedIdempotency() {
         ToolExecutionContext caller = caller("tenant-idem", "user-idem");
