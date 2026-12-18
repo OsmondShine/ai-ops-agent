@@ -8,9 +8,7 @@
 
 主文档按“架构原则 → 逻辑架构 → 核心链路 → 领域模型 → 安全边界 → 迭代路线”组织；具体迭代和专项设计拆分为独立文档并从主文档链接：
 - [Iteration 1 — 任务持久化](docs/architecture/iterations/ITERATION-1-PERSISTENCE.md)
-- [Iteration 2 — 可控执行引擎
-
-Iteration 3 — Run 生命周期、取消、超时、手动重试和崩溃恢复基础能力（开发分支：`feature/iteration-3-lifecycle-recovery`）](docs/architecture/iterations/ITERATION-2-CONTROLLED-EXECUTION.md)
+- [Iteration 2 — 可控执行引擎](docs/architecture/iterations/ITERATION-2-CONTROLLED-EXECUTION.md)
 - [Iteration 3 — 生命周期与恢复](docs/architecture/iterations/ITERATION-3-LIFECYCLE-RECOVERY.md)
 - [Iteration 4 — 分布式 Worker](docs/architecture/iterations/ITERATION-4-DISTRIBUTED-WORKERS.md)
 - [安全治理与人工审批](docs/architecture/SECURITY-AND-APPROVAL.md)
@@ -19,13 +17,14 @@ Iteration 3 — Run 生命周期、取消、超时、手动重试和崩溃恢复
 
 一个只读的智能运维 Agent Maven 项目，演示以下核心链路：
 
-- `AgentExecutor`：组织用户任务，并通过 Spring AI `ChatClient` 启动工具调用循环。
+- `AgentExecutor`：创建持久化 Run，执行生命周期策略和有界自动重试。
+- `AgentExecutionEngine`：Java 自主控制 LLM ↔ Tool 循环；Spring AI ChatClient 仅执行单轮模型请求。
 - `ToolRegistry`：注册和发现 `AgentTool`。
 - `ToolExecutor`：统一执行权限、风险等级、超时、线程池和审计日志检查。
 - `PrometheusMetricsTool`：调用 Prometheus HTTP API 查询固定指标模板。
 - `ElasticsearchLogsTool`：调用 Elasticsearch Search API 查询日志（ELK 中的 Elasticsearch 接口）。
 - `KubernetesPodsTool`：通过 Kubernetes API 只读查询 Pods 和 Events。
-- `OpsAiTools`：Spring AI `@Tool` Facade，将模型生成的 Tool Call 转发给自建 `ToolExecutor`。
+- `OpsAiTools`：Spring AI `@Tool` Facade，只向模型公开受控工具 Schema；自动 Tool Calling 已关闭，由 Java Runtime 校验并执行 Tool Call。
 
 > 当前版本只允许 `READ_ONLY` 工具。没有 Shell、任意 PromQL、任意 SQL 或 Kubernetes 写操作。
 
@@ -147,7 +146,7 @@ curl -X POST http://localhost:8080/api/ops/agent/diagnose \
   }'
 ```
 
-查询任务详情（任务 ID 使用诊断 API 返回的 `taskId`）：
+建议客户端为每个逻辑请求生成唯一幂等键，防止网络重试重复创建任务：\n\n```bash\ncurl -X POST http://localhost:8080/api/ops/agent/diagnose \\\n  -H 'Content-Type: application/json' \\\n  -H 'Idempotency-Key: diagnose-gateway-2026-12-18-001' \\\n  -d '{"serviceName":"gateway","question":"Check latency","lookbackMinutes":30}'\n```\n\n查询任务详情（任务 ID 使用诊断 API 返回的 `taskId`）：
 
 ```bash
 curl http://localhost:8080/api/ops/agent/<taskId>
