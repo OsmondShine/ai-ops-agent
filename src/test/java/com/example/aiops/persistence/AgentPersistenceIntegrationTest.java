@@ -312,7 +312,7 @@ class AgentPersistenceIntegrationTest {
         persistenceService.createRun(fourth, caller, "Retry chain", Map.of());
         assertThatThrownBy(() -> lifecycleService.linkRetry(
                 third, fourth, caller.tenantId(), caller.userId()))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(AgentRunConflictException.class)
                 .hasMessageContaining("Maximum retry attempts");
     }
 
