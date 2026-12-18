@@ -10,6 +10,7 @@ import com.example.aiops.distributed.AgentRunLeaseRecovery;
 import com.example.aiops.distributed.AgentDistributedRetryService;
 import com.example.aiops.distributed.AgentRunRetryScheduler;
 import com.example.aiops.distributed.AgentOutboxFailureService;
+import com.example.aiops.distributed.AgentRabbitDeadLetterListener;
 import com.example.aiops.distributed.WorkerLeaseContext;
 import java.time.Duration;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -764,6 +765,25 @@ class AgentPersistenceIntegrationTest {
                 Integer.class,caller.tenantId())).isEqualTo(2);
         assertThat(jdbc.queryForObject("SELECT status FROM agent_run WHERE run_id=?",String.class,third))
                 .isEqualTo("QUEUED");
+    }
+
+
+    @Test
+    void brokerDeadLetterIsArchivedAndQueuedRunFails() {
+        ToolExecutionContext caller = caller("tenant-broker-dlq","user-broker-dlq");
+        String runId = submitService.submit(caller,"gateway","broker delivery failure",30,
+                Instant.now().plusSeconds(300),null).runId();
+
+        new AgentRabbitDeadLetterListener(jdbc).archive(runId);
+
+        assertThat(jdbc.queryForObject("SELECT status FROM agent_run WHERE run_id=?",String.class,runId))
+                .isEqualTo("FAILED");
+        assertThat(jdbc.queryForObject("SELECT error_code FROM agent_run WHERE run_id=?",String.class,runId))
+                .isEqualTo("BROKER_DELIVERY_EXHAUSTED");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM agent_broker_dead_letter WHERE run_id=?",
+                Integer.class,runId)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM agent_event WHERE run_id=? AND event_payload->>'$.reason'='BROKER_DELIVERY_EXHAUSTED'",
+                Integer.class,runId)).isEqualTo(1);
     }
 
     @Test
