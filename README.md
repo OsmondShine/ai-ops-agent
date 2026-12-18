@@ -8,7 +8,9 @@
 
 主文档按“架构原则 → 逻辑架构 → 核心链路 → 领域模型 → 安全边界 → 迭代路线”组织；具体迭代和专项设计拆分为独立文档并从主文档链接：
 - [Iteration 1 — 任务持久化](docs/architecture/iterations/ITERATION-1-PERSISTENCE.md)
-- [Iteration 2 — 可控执行引擎](docs/architecture/iterations/ITERATION-2-CONTROLLED-EXECUTION.md)
+- [Iteration 2 — 可控执行引擎
+
+Iteration 3 — Run 生命周期、取消、超时、手动重试和崩溃恢复基础能力（开发分支：`feature/iteration-3-lifecycle-recovery`）](docs/architecture/iterations/ITERATION-2-CONTROLLED-EXECUTION.md)
 - [Iteration 3 — 生命周期与恢复](docs/architecture/iterations/ITERATION-3-LIFECYCLE-RECOVERY.md)
 - [Iteration 4 — 分布式 Worker](docs/architecture/iterations/ITERATION-4-DISTRIBUTED-WORKERS.md)
 - [安全治理与人工审批](docs/architecture/SECURITY-AND-APPROVAL.md)
