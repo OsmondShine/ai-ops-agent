@@ -5,9 +5,11 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 
 /** Conservative single-instance startup recovery; uncertain external calls are never replayed. */
 @Component
+@ConditionalOnProperty(prefix="ops.agent.distributed", name="enabled", havingValue="false", matchIfMissing=true)
 public class AgentRunRecoveryListener {
     private static final Logger log = LoggerFactory.getLogger(AgentRunRecoveryListener.class);
     private final AgentRunLifecycleService lifecycle;
