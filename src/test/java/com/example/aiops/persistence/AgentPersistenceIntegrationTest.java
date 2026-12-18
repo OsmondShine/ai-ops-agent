@@ -639,7 +639,8 @@ class AgentPersistenceIntegrationTest {
             WorkerLeaseContext.clear();
         }
 
-        jdbc.update("UPDATE agent_run SET status='QUEUED',lease_owner=NULL,lease_until=NULL WHERE run_id=?", runId);
+        jdbc.update("UPDATE agent_run SET status='QUEUED',lease_owner=NULL,lease_until=NULL,tenant_slot_acquired=0 WHERE run_id=?", runId);
+        jdbc.update("UPDATE agent_tenant_runtime_limit SET running_count=0 WHERE tenant_id='tenant-distributed'");
         String newOwner = "worker-new";
         Long newToken = leaseService.claim(runId, newOwner, Duration.ofSeconds(30));
         assertThat(newToken).isEqualTo(2L);
