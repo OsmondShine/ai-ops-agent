@@ -4,6 +4,7 @@ import com.example.aiops.config.properties.AgentProperties;
 import com.example.aiops.context.OpsCallerContextProvider;
 import com.example.aiops.context.ToolExecutionContext;
 import com.example.aiops.persistence.AgentRunPersistenceService;
+import com.example.aiops.persistence.AgentRunLifecycleService;
 import com.example.aiops.util.OpsLogContext;
 import java.time.Duration;
 import java.time.Instant;
@@ -32,16 +33,23 @@ public class AgentExecutor {
     private final OpsCallerContextProvider contextProvider;
     private final AgentProperties properties;
     private final AgentRunPersistenceService persistenceService;
+    private final AgentRunLifecycleService lifecycleService;
 
     public AgentExecutor(AgentExecutionEngine executionEngine, OpsCallerContextProvider contextProvider,
-                         AgentProperties properties, AgentRunPersistenceService persistenceService) {
+                         AgentProperties properties, AgentRunPersistenceService persistenceService,
+                         AgentRunLifecycleService lifecycleService) {
         this.executionEngine = executionEngine;
         this.contextProvider = contextProvider;
         this.properties = properties;
         this.persistenceService = persistenceService;
+        this.lifecycleService = lifecycleService;
     }
 
     public AgentResponse execute(AgentRequest request) {
+        return execute(request, null);
+    }
+
+    public AgentResponse execute(AgentRequest request, String retryOfRunId) {
         ToolExecutionContext context = contextProvider.current();
         int lookback = request.lookbackMinutes() == null
                 ? properties.getDefaultLookbackMinutes() : request.lookbackMinutes();
@@ -72,6 +80,9 @@ public class AgentExecutor {
         try {
             persistenceService.createRun(taskId, context, request.question(), requestSnapshot);
             runCreated = true;
+            if (retryOfRunId != null) {
+                lifecycleService.linkRetry(retryOfRunId, taskId, context.tenantId(), context.userId());
+            }
             String answer = executionEngine.execute(taskId, context, SYSTEM_PROMPT, userPrompt, createdAt);
             log.info("Diagnose completed: taskId={}, service={}, elapsedMs={}, answerChars={}",
                     taskId, request.serviceName(), Duration.between(createdAt, Instant.now()).toMillis(),
