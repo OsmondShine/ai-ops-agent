@@ -27,8 +27,8 @@
 ### 2.2 RabbitMQ
 - 主队列 aiops.agent.run 使用 quorum queue。
 - 最大 delivery limit 默认 5；超过限制后经 aiops.agent.dlx 路由到 aiops.agent.run.dlq。
-- DLQ 不会被 Worker 自动消费，避免 poison message 无限循环。
-- DB Outbox Dead Letter 与 RabbitMQ DLQ 是两个不同层次：前者代表持续发布失败，后者代表消息消费投递超过 broker 限制。
+- DLQ 由独立 listener 消费并归档到 MySQL 的 agent_broker_dead_letter；如果对应 Run 仍为 QUEUED，则收敛为 FAILED/BROKER_DELIVERY_EXHAUSTED。数据库归档失败时 Rabbit listener 异常，消息保持未确认并重投。
+- DB Outbox Dead Letter 与 RabbitMQ DLQ 是两个不同层次：前者代表持续发布失败，后者代表消息消费投递超过 broker 限制；两者均有持久化记录。
 
 ## 3. 异步 Retry
 
@@ -98,6 +98,7 @@ Micrometer 低基数指标：
 - aiops.outbox.oldest.age.seconds
 - aiops.rabbit.queue.depth
 - aiops.rabbit.dlq.depth
+- aiops.rabbit.dlq.archived
 - aiops.worker.lease.expired
 - aiops.worker.lease.recoveries
 - aiops.outbox.published
@@ -154,7 +155,7 @@ docker compose -f local-dev/docker-compose.yml --profile distributed up -d redis
 
 ## 9. 测试覆盖
 
-- MySQL 8 Testcontainers：Run + Outbox 原子入队、幂等、租户并发配额、过期 Lease 恢复、Retry Wait 到期重新入队、Outbox Dead Letter。
+- MySQL 8 Testcontainers：Run + Outbox 原子入队、幂等、租户并发配额、过期 Lease 恢复与恢复上限、Retry Wait 到期重新入队、Outbox Dead Letter、Rabbit DLQ 归档。
 - RabbitMQ Testcontainers：Publisher Confirm ACK、重复消息投递。
 - Redis Testcontainers：Lease acquire、owner compare-and-renew、owner compare-and-release。
 - Unit Test：仅对临时 LLM Provider 错误重试、指数退避上限。
