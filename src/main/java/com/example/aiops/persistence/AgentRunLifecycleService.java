@@ -105,7 +105,7 @@ public class AgentRunLifecycleService {
         RetryParent parent = parents.getFirst();
         AgentRunStatus parentStatus = AgentRunStatus.valueOf(parent.status());
         if (parentStatus != AgentRunStatus.FAILED && parentStatus != AgentRunStatus.TIMED_OUT) {
-            throw new IllegalStateException("Only FAILED or TIMED_OUT runs can be retried");
+            throw new AgentRunConflictException("Only FAILED or TIMED_OUT runs can be retried");
         }
         List<Integer> counters = jdbc.query("""
                 SELECT retry_count FROM agent_run
@@ -113,12 +113,12 @@ public class AgentRunLifecycleService {
                 """, (rs, n) -> rs.getInt(1), parent.rootRunId(), tenantId, userId);
         if (counters.isEmpty()) throw new AgentRunNotFoundException(parent.rootRunId());
         int retryCount = counters.getFirst();
-        if (retryCount >= 2) throw new IllegalStateException("Maximum retry attempts exceeded");
+        if (retryCount >= 2) throw new AgentRunConflictException("Maximum retry attempts exceeded");
         int changedRoot = jdbc.update("""
                 UPDATE agent_run SET retry_count=retry_count+1, version=version+1
                  WHERE run_id=? AND tenant_id=? AND user_id=? AND retry_count=?
                 """, parent.rootRunId(), tenantId, userId, retryCount);
-        if (changedRoot != 1) throw new IllegalStateException("Concurrent retry request rejected");
+        if (changedRoot != 1) throw new AgentRunConflictException("Concurrent retry request rejected");
         int attempt = retryCount + 2;
         int changed = jdbc.update("""
                 UPDATE agent_run SET retry_of_run_id=?, attempt_no=?, version=version+1
