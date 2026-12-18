@@ -133,9 +133,9 @@ public class AgentExecutor {
                         requestSnapshot, deadline, idempotencyKey, hash);
                 runCreated = true;
             } else if (idempotencyKey == null || idempotencyKey.isBlank()) {
-                persistenceService.createRun(taskId, context, request.question(), requestSnapshot);
+                persistenceService.createRunWithDeadline(
+                        taskId, context, request.question(), requestSnapshot, deadline);
                 runCreated = true;
-                persistenceService.setRunDeadline(taskId, deadline);
             } else {
                 AgentRunPersistenceService.RunSubmission submission = persistenceService.createRunIdempotent(
                         taskId, context, request.question(), requestSnapshot, idempotencyKey, hash, deadline);
