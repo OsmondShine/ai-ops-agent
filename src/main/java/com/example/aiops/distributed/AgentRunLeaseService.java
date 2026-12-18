@@ -21,7 +21,12 @@ public class AgentRunLeaseService {
                  WHERE run_id=? AND status='QUEUED'
                 """, owner, leaseTtl.toMillis()*1000L, runId);
         if (changed != 1) return null;
-        return jdbc.queryForObject("SELECT fencing_token FROM agent_run WHERE run_id=?", Long.class, runId);
+        Long token=jdbc.queryForObject("SELECT fencing_token FROM agent_run WHERE run_id=?", Long.class, runId);
+        jdbc.update("""
+                INSERT INTO agent_event(run_id,event_type,event_payload)
+                VALUES(?,'RUN_STARTED',JSON_OBJECT('workerOwner',?,'fencingToken',?))
+                """,runId,owner,token);
+        return token;
     }
 
     public boolean renew(String runId, String owner, long token, Duration ttl) {
