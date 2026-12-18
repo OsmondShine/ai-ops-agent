@@ -74,7 +74,7 @@ ops:
     retry-initial-delay-millis: 500
     retry-max-delay-millis: 4000
     distributed:
-      enabled: ${AGENT_DISTRIBUTED_ENABLED:true}
+      enabled: ${AGENT_DISTRIBUTED_ENABLED:false}
       outbox-poll-millis: ${AGENT_OUTBOX_POLL_MILLIS:500}
       lease-ttl-seconds: ${AGENT_LEASE_TTL_SECONDS:30}
       recovery-poll-millis: ${AGENT_RECOVERY_POLL_MILLIS:5000}
