@@ -699,6 +699,27 @@ class AgentPersistenceIntegrationTest {
     }
 
 
+
+    @Test
+    void exhaustedWorkerLeaseRecoveryFailsRunInsteadOfInfiniteRedelivery() {
+        ToolExecutionContext caller = caller("tenant-recovery-exhausted","user-recovery");
+        String runId = submitService.submit(caller,"gateway","exhausted recovery",30,
+                Instant.now().plusSeconds(300),null).runId();
+        assertThat(leaseService.claim(runId,"worker-dead",Duration.ofSeconds(30))).isEqualTo(1L);
+        jdbc.update("UPDATE agent_run SET recovery_count=5,lease_until=TIMESTAMPADD(SECOND,-1,CURRENT_TIMESTAMP(6)) WHERE run_id=?",runId);
+
+        new AgentRunLeaseRecovery(jdbc,5).recoverExpiredLeases();
+
+        assertThat(jdbc.queryForObject("SELECT status FROM agent_run WHERE run_id=?",String.class,runId))
+                .isEqualTo("FAILED");
+        assertThat(jdbc.queryForObject("SELECT error_code FROM agent_run WHERE run_id=?",String.class,runId))
+                .isEqualTo("WORKER_RECOVERY_EXHAUSTED");
+        assertThat(jdbc.queryForObject("SELECT running_count FROM agent_tenant_runtime_limit WHERE tenant_id=?",
+                Integer.class,caller.tenantId())).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM agent_event WHERE run_id=? AND event_type='RUN_FAILED'",
+                Integer.class,runId)).isEqualTo(1);
+    }
+
     @Test
     void durableRetryWaitIsDispatchedThroughOutbox() {
         ToolExecutionContext caller = caller("tenant-durable-retry", "user-retry");
