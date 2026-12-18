@@ -43,6 +43,16 @@ public class AgentRunPersistenceService {
         appendEvent(runId, "RUN_STARTED", Map.of());
     }
 
+
+    @Transactional
+    public void updateIdempotentRun(String tenantId, String userId, String idempotencyKey, String runId) {
+        int changed = jdbcTemplate.update("""
+                UPDATE agent_request_idempotency SET run_id=?
+                 WHERE tenant_id=? AND user_id=? AND idempotency_key=?
+                """, runId, tenantId, userId, idempotencyKey);
+        if (changed != 1) throw new AgentRunConflictException("Idempotency reservation was lost");
+    }
+
     @Transactional
     public void setRunDeadline(String runId, Instant deadline) {
         int changed = jdbcTemplate.update("""
