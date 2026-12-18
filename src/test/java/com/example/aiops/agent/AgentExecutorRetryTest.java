@@ -118,7 +118,7 @@ class AgentExecutorRetryTest {
         when(engine.execute(anyString(), any(), anyString(), anyString(), any()))
                 .thenThrow(new SecurityException("denied"));
         AgentExecutor executor = new AgentExecutor(engine, callerProvider, new AgentProperties(),
-                persistence, lifecycle);
+                persistence, lifecycle, scheduler);
 
         assertThatThrownBy(() -> executor.execute(new AgentRequest("gateway", "Check latency", 30)))
                 .isInstanceOf(SecurityException.class);
