@@ -44,6 +44,13 @@ public class AgentRunPersistenceService {
     }
 
 
+    @Transactional
+    public void createRunWithDeadline(String runId, ToolExecutionContext context, String taskDescription,
+                                      Object request, Instant deadline) {
+        createRun(runId, context, taskDescription, request);
+        setRunDeadline(runId, deadline);
+    }
+
     /**
      * Atomically reserves a caller-scoped idempotency key, creates the Run and persists its deadline.
      */
