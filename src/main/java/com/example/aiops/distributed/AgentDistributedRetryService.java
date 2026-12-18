@@ -19,7 +19,7 @@ public class AgentDistributedRetryService {
                        error_code=?, error_message='Transient provider failure; retry scheduled',
                        lease_owner=NULL, lease_until=NULL, heartbeat_at=NULL,tenant_slot_acquired=0,
                        version=version+1
-                 WHERE run_id=? AND status='RUNNING' AND lease_owner=? AND fencing_token=?
+                 WHERE run_id=? AND status='RUNNING' AND tenant_slot_acquired=1 AND lease_owner=? AND fencing_token=?
                    AND lease_until>CURRENT_TIMESTAMP(6) AND execution_retry_count<?
                    AND (deadline_at IS NULL OR deadline_at>CURRENT_TIMESTAMP(6))
                 """, delayMillis * 1000L, errorCode, runId, owner, token, maxRetries);
