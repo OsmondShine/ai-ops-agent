@@ -42,7 +42,7 @@
 
 ### 3.2 持久化状态
 - Worker 在确认当前 owner/token/lease 仍有效时，将 Run 从 RUNNING 原子转换为 RETRY_WAIT。
-- retry_count、retry_at、错误码和 Event 同事务提交；同时释放租约和租户运行槽。
+- execution_retry_count、retry_at、错误码和 Event 同事务提交；同时释放租约和租户运行槽。该计数独立于 Iteration 3 的 retry_count / retry_root_run_id Attempt 链，避免异步重试污染手动 Retry 血缘。
 - Retry Scheduler 使用 FOR UPDATE SKIP LOCKED 扫描到期记录，原子转换为 QUEUED，并重置 Outbox 为 PENDING。
 - 默认最多 2 次自动重试，默认退避 1s、2s，上限 30s；Run Deadline 优先，Deadline 已过的 Retry Wait 收敛为 TIMED_OUT。
 - 当前分布式自动重试在同一个 Run 上重新执行诊断流程，历史 Step 保留；不是创建新的 retry child Run。若未来需要逐次 Attempt 独立审计，应再引入 Attempt 聚合。
