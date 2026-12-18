@@ -89,8 +89,11 @@ public class AgentExecutor {
                 try {
                     retryBackoffScheduler.await(delay);
                 } catch (InterruptedException interrupted) {
-                    Thread.currentThread().interrupt();
-                    lifecycleService.completeRetryWait(runId);
+                    try {
+                        lifecycleService.completeRetryWait(runId);
+                    } finally {
+                        Thread.currentThread().interrupt();
+                    }
                     throw new IllegalStateException("Interrupted during Agent retry backoff", interrupted);
                 } catch (RuntimeException schedulerFailure) {
                     lifecycleService.completeRetryWait(runId);
