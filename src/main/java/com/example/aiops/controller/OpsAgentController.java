@@ -93,8 +93,9 @@ public class OpsAgentController {
         AgentRunSubmitService.Submission submission = submitService.submit(executionContext, request.serviceName(),
                 request.question(), lookback, Instant.now().plusSeconds(properties.getMaxExecutionSeconds()), idempotencyKey);
         String runId = submission.runId();
+        AgentRunDetailResponse existing = runQueryService.getRunDetail(runId, caller.tenantId(), caller.userId());
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(Map.of(
-                "taskId", runId, "status", "QUEUED",
+                "taskId", runId, "status", existing.status(), "idempotentReplay", submission.replay(),
                 "statusUrl", "/api/ops/agent/" + runId,
                 "message", "Run accepted and queued for distributed execution"));
     }
