@@ -176,7 +176,8 @@ public class AgentExecutor {
                     || name.contains("httpservererror") || name.contains("ratelimit")
                     || name.contains("toomanyrequests") || name.contains("apitimeout")
                     || name.contains("connectionexception") || name.contains("temporarilyunavailable")
-                    || name.contains("internalserverexception") || name.contains("internalservererror")\n                    || name.contains("serviceunavailable")) {
+                    || name.contains("internalserverexception") || name.contains("internalservererror")
+                    || name.contains("serviceunavailable")) {
                 return true;
             }
         }
