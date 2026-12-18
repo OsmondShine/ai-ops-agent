@@ -97,6 +97,7 @@ ops:
       lease-ttl-seconds: ${AGENT_LEASE_TTL_SECONDS:30}
       worker-concurrency: ${AGENT_WORKER_CONCURRENCY:2}
       recovery-poll-millis: ${AGENT_RECOVERY_POLL_MILLIS:5000}
+      max-recoveries: ${AGENT_MAX_WORKER_RECOVERIES:5}
       retry-poll-millis: ${AGENT_RETRY_POLL_MILLIS:1000}
       max-retries: ${AGENT_DISTRIBUTED_MAX_RETRIES:2}
       retry-initial-delay-millis: ${AGENT_DISTRIBUTED_RETRY_INITIAL_MILLIS:1000}
