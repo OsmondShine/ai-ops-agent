@@ -180,6 +180,7 @@ public class AgentRunPersistenceService {
         if (rows.isEmpty()) throw new IllegalStateException("Agent run not found: " + runId);
         RunLifecycleRow row = rows.getFirst();
         if ("CANCEL_REQUESTED".equals(row.status())) {
+            AgentRunStatus.CANCEL_REQUESTED.requireTransitionTo(AgentRunStatus.CANCELLED);
             jdbcTemplate.update("""
                     UPDATE agent_run SET status='CANCELLED', cancel_requested=1,
                            completed_at=CURRENT_TIMESTAMP(6), version=version+1
@@ -192,6 +193,7 @@ public class AgentRunPersistenceService {
             throw new AgentRunConflictException("Run cannot complete from state " + row.status());
         }
         if (row.deadlineAt() != null && !Instant.now().isBefore(row.deadlineAt())) {
+            AgentRunStatus.RUNNING.requireTransitionTo(AgentRunStatus.TIMED_OUT);
             jdbcTemplate.update("""
                     UPDATE agent_run SET status='TIMED_OUT', completed_at=CURRENT_TIMESTAMP(6),
                            error_code='RUN_DEADLINE_EXCEEDED', error_message='Run exceeded its deadline',
@@ -200,6 +202,7 @@ public class AgentRunPersistenceService {
             appendEvent(runId, "RUN_TIMED_OUT", Map.of("deadline", row.deadlineAt().toString()));
             throw new RunTimedOutException(runId);
         }
+        AgentRunStatus.RUNNING.requireTransitionTo(AgentRunStatus.SUCCEEDED);
         int updated = jdbcTemplate.update("""
                 UPDATE agent_run
                    SET status='SUCCEEDED', final_answer=?, completed_at=CURRENT_TIMESTAMP(6),
@@ -227,16 +230,19 @@ public class AgentRunPersistenceService {
         String finalCode = errorCode;
         String finalMessage = safeMessage;
         if ("CANCEL_REQUESTED".equals(row.status())) {
+            AgentRunStatus.CANCEL_REQUESTED.requireTransitionTo(AgentRunStatus.CANCELLED);
             target = "CANCELLED";
             event = "RUN_CANCELLED";
             finalCode = null;
             finalMessage = null;
         } else if (row.deadlineAt() != null && !Instant.now().isBefore(row.deadlineAt())) {
+            AgentRunStatus.RUNNING.requireTransitionTo(AgentRunStatus.TIMED_OUT);
             target = "TIMED_OUT";
             event = "RUN_TIMED_OUT";
             finalCode = "RUN_DEADLINE_EXCEEDED";
             finalMessage = "Run exceeded its deadline";
         } else if ("RUNNING".equals(row.status())) {
+            AgentRunStatus.RUNNING.requireTransitionTo(AgentRunStatus.FAILED);
             target = "FAILED";
             event = "RUN_FAILED";
         } else {
