@@ -12,6 +12,11 @@ import java.util.Map;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
@@ -531,6 +536,52 @@ class AgentPersistenceIntegrationTest {
         assertThat(detail.events()).extracting(AgentRunEventResponse::eventType)
                 .contains("RUN_CANCEL_REQUESTED", "RUN_CANCELLED")
                 .doesNotContain("RUN_RECOVERY_FAILED");
+    }
+
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void concurrentRetryRequestsSerializeToOneActiveAttempt() throws Exception {
+        ToolExecutionContext caller = caller("tenant-concurrent-retry", "user-concurrent");
+        String parentId = UUID.randomUUID().toString();
+        persistenceService.createRun(parentId, caller, "Concurrent retry", Map.of());
+        persistenceService.failRun(parentId, "TransientFailure", "failed");
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            Future<Boolean> first = pool.submit(() -> {
+                start.await();
+                try {
+                    lifecycleService.createRetryRun(UUID.randomUUID().toString(), parentId, caller,
+                            "Concurrent retry", Map.of(), Instant.now().plusSeconds(60), null, null);
+                    return true;
+                } catch (AgentRunConflictException conflict) {
+                    return false;
+                }
+            });
+            Future<Boolean> second = pool.submit(() -> {
+                start.await();
+                try {
+                    lifecycleService.createRetryRun(UUID.randomUUID().toString(), parentId, caller,
+                            "Concurrent retry", Map.of(), Instant.now().plusSeconds(60), null, null);
+                    return true;
+                } catch (AgentRunConflictException conflict) {
+                    return false;
+                }
+            });
+            start.countDown();
+            boolean firstCreated = first.get(15, TimeUnit.SECONDS);
+            boolean secondCreated = second.get(15, TimeUnit.SECONDS);
+            assertThat(firstCreated ^ secondCreated).isTrue();
+
+            AgentRunPageResponse active = queryService.listRuns(
+                    caller.tenantId(), caller.userId(), "RUNNING", 0, 10);
+            assertThat(active.totalElements()).isEqualTo(1);
+            persistenceService.failRun(active.items().getFirst().runId(), "TEST_CLEANUP", "test cleanup");
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     private ToolExecutionContext caller(String tenantId, String userId) {
