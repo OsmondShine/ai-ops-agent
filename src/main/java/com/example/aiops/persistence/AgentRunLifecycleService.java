@@ -91,6 +91,36 @@ public class AgentRunLifecycleService {
         return runIds.size();
     }
 
+ 
+    @Transactional
+    public int linkRetry(String originalRunId, String retryRunId, String tenantId, String userId) {
+        List<RetryParent> parents = jdbc.query("""
+                SELECT status, attempt_no FROM agent_run
+                 WHERE run_id=? AND tenant_id=? AND user_id=? FOR UPDATE
+                """, (rs, n) -> new RetryParent(rs.getString("status"), rs.getInt("attempt_no")),
+                originalRunId, tenantId, userId);
+        if (parents.isEmpty()) throw new AgentRunNotFoundException(originalRunId);
+        RetryParent parent = parents.getFirst();
+        AgentRunStatus parentStatus = AgentRunStatus.valueOf(parent.status());
+        if (parentStatus != AgentRunStatus.FAILED && parentStatus != AgentRunStatus.TIMED_OUT) {
+            throw new IllegalStateException("Only FAILED or TIMED_OUT runs can be retried");
+        }
+        if (parent.attemptNo() >= 3) throw new IllegalStateException("Maximum retry attempts exceeded");
+        int attempt = parent.attemptNo() + 1;
+        int changed = jdbc.update("""
+                UPDATE agent_run SET retry_of_run_id=?, attempt_no=?, version=version+1
+                 WHERE run_id=? AND tenant_id=? AND user_id=? AND status='RUNNING'
+                """, originalRunId, attempt, retryRunId, tenantId, userId);
+        if (changed != 1) throw new IllegalStateException("Retry run is missing or not RUNNING");
+        appendEvent(retryRunId, "RUN_RETRY_CREATED",
+                Map.of("retryOfRunId", originalRunId, "attemptNo", attempt));
+        appendEvent(originalRunId, "RUN_RETRY_STARTED",
+                Map.of("retryRunId", retryRunId, "attemptNo", attempt));
+        return attempt;
+    }
+
+    private record RetryParent(String status, int attemptNo) {}
+
     private void transitionLocked(String runId, AgentRunStatus from, AgentRunStatus to,
                                   String event, Object payload) {
         from.requireTransitionTo(to);
