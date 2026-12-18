@@ -25,8 +25,8 @@
 | Kibana | 5601 | http://127.0.0.1:5601 | docker compose 容器 `aiops-kibana` | 数据视图 `logs-*` |
 | Filebeat（日志采集） | — | 宿主机进程，非容器 | **launchd** `com.local.filebeat-order`（KeepAlive）+ `~/opt/filebeat-order.sh` | `pgrep -f 'filebeat.*filebeat-order.yml'` |
 | k3d 集群 `aiops` | 6550 | https://127.0.0.1:6550 | docker 容器 `k3d-aiops-server-0` / `serverlb` | `KUBECONFIG=/Volumes/AIOpsData/kubeconfig-aiops kubectl get nodes` |
-| MySQL（ai-ops-agent 任务持久化） | 3306 | localhost | 宿主机 MySQL 5.7（PATH 里 mysql@5.7） | — |
-| Redis（order-standalone 依赖） | 6379 | localhost | 宿主机 `redis-server`（brew） | — |
+| MySQL（ai-ops-agent 任务持久化） | 3306 | localhost | 宿主机 MySQL 5.7（历史本地环境；Iteration 4 需要 MySQL 8.0+） | — |
+| Redis（order-standalone / Iteration 4 Worker Lease） | 6379 | localhost | 宿主机 `redis-server`（brew） | `redis-cli ping` |\n| RabbitMQ（Iteration 4 可选） | 5672 / 15672 | localhost | Docker Compose `--profile distributed` | 管理台 http://127.0.0.1:15672 |
 | 数据卷 | — | `/Volumes/AIOpsData`（APFS sparsebundle，挂在 `/Volumes/HIKSEMI/AIOpsData.sparsebundle`） | 需 `hdiutil attach`，`start-all.sh` 自动挂载 | `mount \| grep AIOpsData` |
 
 **所有服务的健康端点**：order/aiops 是 `/actuator/health`；ES 是 `/_cluster/health`；Prometheus 是 `/-/ready`。
@@ -186,6 +186,8 @@ bash /Users/xieliang/opt/filebeat-order.sh start|stop|status|restart
 ---
 
 ## 6. 环境变量（ai-ops-agent 关键项）
+
+Iteration 4 分布式模式还需要 MySQL 8.0+（租约恢复使用 `FOR UPDATE SKIP LOCKED`）、Redis 和 RabbitMQ。当前主机清单记录的 MySQL 5.7 不能运行完整的分布式租约恢复 SQL；升级本地实例或使用独立 MySQL 8 容器后再设置 `AGENT_DISTRIBUTED_ENABLED=true`。RabbitMQ 可通过 `docker compose --profile distributed up -d rabbitmq` 启动；Redis 当前由宿主机 brew 服务提供。
 
 `application.yml` 用 `${ENV:default}` 占位符，赋值方式 = 启动前 `export` 或写进 `~/.zshrc`。
 **改完必须 `./start-all.sh --restart` 才生效**（`start-all.sh` 通过 `os.environ` 传给子进程）。
