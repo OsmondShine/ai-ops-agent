@@ -4,6 +4,8 @@ import java.util.List;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -15,16 +17,25 @@ import org.springframework.transaction.annotation.Transactional;
 public class AgentRunLeaseRecovery {
     private static final Logger log=LoggerFactory.getLogger(AgentRunLeaseRecovery.class);
     private final JdbcTemplate jdbc;
-    public AgentRunLeaseRecovery(JdbcTemplate jdbc){this.jdbc=jdbc;}
+    private final int maxRecoveries;
+
+    @Autowired
+    public AgentRunLeaseRecovery(JdbcTemplate jdbc,
+            @Value("${ops.agent.distributed.max-recoveries:5}") int maxRecoveries) {
+        this.jdbc=jdbc;
+        this.maxRecoveries=Math.max(1,maxRecoveries);
+    }
+
+    public AgentRunLeaseRecovery(JdbcTemplate jdbc) { this(jdbc,5); }
 
     private record ExpiredRun(String runId,String status,String tenantId,
-                              boolean slotAcquired,boolean deadlineExpired) {}
+                              boolean slotAcquired,boolean deadlineExpired,int recoveryCount) {}
 
     @Scheduled(fixedDelayString="${ops.agent.distributed.recovery-poll-millis:5000}")
     @Transactional
     public void recoverExpiredLeases(){
         List<ExpiredRun> expired=jdbc.query("""
-                SELECT run_id,status,tenant_id,tenant_slot_acquired,
+                SELECT run_id,status,tenant_id,tenant_slot_acquired,recovery_count,
                        (deadline_at IS NOT NULL AND deadline_at<=CURRENT_TIMESTAMP(6)) deadline_expired
                   FROM agent_run
                  WHERE status IN ('RUNNING','CANCEL_REQUESTED') AND lease_until IS NOT NULL
@@ -32,7 +43,7 @@ public class AgentRunLeaseRecovery {
                  ORDER BY lease_until LIMIT 50 FOR UPDATE SKIP LOCKED
                 """,(rs,n)->new ExpiredRun(rs.getString("run_id"),rs.getString("status"),
                 rs.getString("tenant_id"),rs.getBoolean("tenant_slot_acquired"),
-                rs.getBoolean("deadline_expired")));
+                rs.getBoolean("deadline_expired"),rs.getInt("recovery_count")));
         for(ExpiredRun item:expired){
             String runId=item.runId();
             if("CANCEL_REQUESTED".equals(item.status())){
@@ -61,6 +72,21 @@ public class AgentRunLeaseRecovery {
                     releaseTenantSlot(item);
                     jdbc.update("UPDATE agent_step SET status='FAILED',error_code='RUN_DEADLINE_EXCEEDED',error_message='Run deadline expired',completed_at=CURRENT_TIMESTAMP(6) WHERE run_id=? AND status='RUNNING'",runId);
                     jdbc.update("INSERT INTO agent_event(run_id,event_type,event_payload) VALUES(?,'RUN_TIMED_OUT',JSON_OBJECT('reason','WORKER_LEASE_EXPIRED_AFTER_DEADLINE'))",runId);
+                }
+                continue;
+            }
+            if(item.recoveryCount()>=maxRecoveries) {
+                int failed=jdbc.update("""
+                        UPDATE agent_run SET status='FAILED',lease_owner=NULL,lease_until=NULL,heartbeat_at=NULL,
+                               tenant_slot_acquired=0,completed_at=CURRENT_TIMESTAMP(6),
+                               error_code='WORKER_RECOVERY_EXHAUSTED',error_message='Worker lease recovery limit exhausted',
+                               recovery_count=recovery_count+1,version=version+1
+                         WHERE run_id=? AND status='RUNNING' AND lease_until<=CURRENT_TIMESTAMP(6)
+                        """,runId);
+                if(failed==1) {
+                    releaseTenantSlot(item);
+                    jdbc.update("UPDATE agent_step SET status='FAILED',error_code='WORKER_RECOVERY_EXHAUSTED',error_message='Worker recovery limit exhausted',completed_at=CURRENT_TIMESTAMP(6) WHERE run_id=? AND status='RUNNING'",runId);
+                    jdbc.update("INSERT INTO agent_event(run_id,event_type,event_payload) VALUES(?,'RUN_FAILED',JSON_OBJECT('reason','WORKER_RECOVERY_EXHAUSTED'))",runId);
                 }
                 continue;
             }
