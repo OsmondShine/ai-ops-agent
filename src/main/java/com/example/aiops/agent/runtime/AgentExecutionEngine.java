@@ -4,6 +4,7 @@ import com.example.aiops.config.properties.AgentProperties;
 import com.example.aiops.context.ToolExecutionContext;
 import com.example.aiops.persistence.AgentRunPersistenceService;
 import com.example.aiops.persistence.AgentRunPersistenceService.StepRef;
+import com.example.aiops.persistence.AgentRunLifecycleService;
 import com.example.aiops.tool.AgentTool;
 import com.example.aiops.tool.OpsAiTools;
 import com.example.aiops.tool.ToolExecutor;
@@ -39,6 +40,7 @@ public class AgentExecutionEngine {
     private final ToolRegistry toolRegistry;
     private final OpsAiTools opsAiTools;
     private final AgentRunPersistenceService persistence;
+    private final AgentRunLifecycleService lifecycle;
     private final AgentProperties properties;
     private final ToolResultSanitizer sanitizer;
     private final JsonMapper jsonMapper;
@@ -46,7 +48,7 @@ public class AgentExecutionEngine {
 
     public AgentExecutionEngine(LlmClient llmClient, ToolExecutor toolExecutor,
             ToolRegistry toolRegistry, OpsAiTools opsAiTools,
-            AgentRunPersistenceService persistence, AgentProperties properties,
+            AgentRunPersistenceService persistence, AgentRunLifecycleService lifecycle, AgentProperties properties,
             ToolResultSanitizer sanitizer, JsonMapper jsonMapper,
             @Qualifier("llmCallExecutor") ExecutorService llmExecutor) {
         this.llmClient = llmClient;
@@ -54,6 +56,7 @@ public class AgentExecutionEngine {
         this.toolRegistry = toolRegistry;
         this.opsAiTools = opsAiTools;
         this.persistence = persistence;
+        this.lifecycle = lifecycle;
         this.properties = properties;
         this.sanitizer = sanitizer;
         this.jsonMapper = jsonMapper;
@@ -72,7 +75,7 @@ public class AgentExecutionEngine {
         long totalTokens = 0;
 
         for (int iteration = 1; iteration <= properties.getMaxLlmIterations(); iteration++) {
-            ensureBeforeDeadline(deadline);
+            lifecycle.checkpoint(runId, deadline);
             if (messages.size() > properties.getMaxMessages()) {
                 throw new IllegalStateException("Agent message budget exceeded");
             }
@@ -81,6 +84,7 @@ public class AgentExecutionEngine {
             LlmResponse response;
             try {
                 response = callLlm(new LlmRequest(List.copyOf(messages), context), deadline);
+                lifecycle.checkpoint(runId, deadline);
             } catch (RuntimeException ex) {
                 persistence.failStep(llmStep, ex.getClass().getSimpleName(), "LLM request failed");
                 throw ex;
@@ -105,6 +109,7 @@ public class AgentExecutionEngine {
                 persistence.completeStep(llmStep, Map.of("iteration", iteration,
                         "model", safe(response.model()), "turnTokens", turnTokens, "toolCalls", 0));
                 String answer = response.content().isBlank() ? "模型没有返回文本内容。" : response.content();
+                lifecycle.checkpoint(runId, deadline);
                 persistence.completeRun(runId, answer);
                 return answer;
             }
@@ -153,7 +158,9 @@ public class AgentExecutionEngine {
 
                 String result;
                 try {
+                    lifecycle.checkpoint(runId, deadline);
                     Map<String,Object> raw = toolExecutor.execute(call.name(), arguments, context, call.id());
+                    lifecycle.checkpoint(runId, deadline);
                     result = sanitizer.sanitize(raw, properties.getMaxToolResultBytes());
                 } catch (SecurityException ex) {
                     result = sanitizer.sanitize(Map.of("ok", false,
@@ -275,8 +282,5 @@ public class AgentExecutionEngine {
         }
     }
 
-    private void ensureBeforeDeadline(Instant deadline) {
-        if (!Instant.now().isBefore(deadline)) throw new IllegalStateException("Agent execution deadline exceeded");
-    }
     private String safe(String value) { return value == null || value.isBlank() ? "unknown" : value; }
 }

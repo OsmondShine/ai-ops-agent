@@ -1,75 +1,42 @@
 # Iteration 3 — Run 生命周期、取消、重试与恢复
 
-> 状态：规划中。  
-> 主文档：[AI Ops Agent 架构主文档](../AI-OPS-AGENT-ARCHITECTURE.md)。
+> 状态：实施中（单实例生命周期基础能力）。
 
-## 1. 目标
+## 1. 范围与架构边界
 
-让 Agent Run 不再只是一次同步方法调用，而是具备明确状态机、可查询生命周期、可取消、可重试和进程异常后的恢复能力。先解决单实例/单数据库条件下的生命周期正确性，为 Iteration 4 分布式 Worker 奠定基础。
+本迭代在 Iteration 2 User-Controlled Execution Engine 之上增加持久化状态机、协作式取消、Run Deadline、启动恢复和终态保护。MySQL 是 Run 状态事实来源。所有状态更新与 Event 在同一事务内提交；LLM/Tool 外部调用不在数据库事务中。
 
-## 2. Run 状态机
+本迭代仍是单实例执行模型，不引入 MQ、Redis Lease、Worker、Outbox 或 fencing token（这些属于 Iteration 4）。
 
-建议状态：
-- PENDING：已创建，尚未调度。
-- QUEUED：等待执行。
-- RUNNING：正在执行。
-- WAITING_APPROVAL：等待人工审批。
-- RETRY_WAIT：等待重试。
-- CANCEL_REQUESTED：已请求取消，执行线程尚未完全停止。
-- SUCCEEDED：成功终态。
-- FAILED：失败终态。
-- CANCELLED：取消终态。
-- TIMED_OUT：超时终态。
+## 2. 状态机
 
-状态迁移必须集中由 StateMachine 校验。数据库条件更新和 version 乐观锁用于阻止竞争更新。
+- PENDING → QUEUED/RUNNING/CANCELLED
+- QUEUED → RUNNING/CANCEL_REQUESTED/CANCELLED/TIMED_OUT
+- RUNNING → WAITING_APPROVAL/RETRY_WAIT/CANCEL_REQUESTED/SUCCEEDED/FAILED/TIMED_OUT
+- WAITING_APPROVAL → RUNNING/CANCEL_REQUESTED/CANCELLED/TIMED_OUT
+- RETRY_WAIT → QUEUED/CANCEL_REQUESTED/CANCELLED/TIMED_OUT
+- CANCEL_REQUESTED → CANCELLED/TIMED_OUT/FAILED
+- SUCCEEDED、FAILED、CANCELLED、TIMED_OUT 为不可变终态。
 
-## 3. 必须实现的能力
+## 3. 取消与超时
 
-### 3.1 Cancel
+取消 API 仅使用服务端 CallerContext 做 tenant/user 所有权过滤。RUNNING 任务先进入 CANCEL_REQUESTED；执行引擎在 LLM/Tool 前后安全检查点将其收敛为 CANCELLED。正在进行的 HTTP 请求不保证能立即终止；必须依赖下游客户端超时，迟到结果不得覆盖终态。
 
-- Cancel API 只接受授权用户/租户的 Run。
-- RUNNING 任务先进入 CANCEL_REQUESTED，再由执行循环在安全检查点停止。
-- 不可假设 Future.cancel(true) 能终止所有外部调用；HTTP 客户端需要超时和取消传播。
-- 终止后记录 CANCELLED 和对应 Event。
+Run Deadline 在 Runtime 检查点执行，进入 TIMED_OUT 并记录事件。LLM/Tool 自身超时仍由各自执行器负责。
 
-### 3.2 Retry
+## 4. 崩溃恢复策略
 
-- 明确哪些异常可重试：网络瞬时故障、模型限流等。
-- 参数错误、权限拒绝、策略阻断默认不可重试。
-- 只读工具可按退避策略重试；未来写工具必须具备幂等键和结果确认。
-- 区分同一 Run 内的 Step Retry 与创建新 Run Attempt，保留历史轨迹。
+启动时扫描 RUNNING/CANCEL_REQUESTED。由于当前持久化协议尚未提供可验证的外部调用幂等/确认协议，不能自动重放不确定的 LLM/Tool 调用。保守策略是将遗留 Run 和 RUNNING Step 标记为 FAILED，并记录 RUN_RECOVERY_FAILED / PROCESS_RESTARTED。未来引入可重放 Step 与幂等键后再扩展自动恢复。
 
-### 3.3 Timeout
+## 5. 重试策略
 
-- 区分请求超时、LLM 单次超时、Tool 单次超时和 Run 总 Deadline。
-- Timeout 必须进入明确终态并写入事件。
-- 超时后的外部任务可能仍在运行，需要定义隔离和迟到结果处理规则。
+重试必须创建新的 Run Attempt 并保留原 Run 轨迹，不能将 FAILED/TIMED_OUT 原地重置为 RUNNING。只读诊断允许显式人工重试；自动重试仅针对已分类的瞬时故障，并受退避、次数和总 Deadline 限制。Iteration 3 后续实现需补充 retry API 与 attempt 链接。
 
-### 3.4 Crash Recovery
+## 6. 验收关注点
 
-- 启动时扫描遗留 RUNNING Run/Step。
-- 判断可恢复、需重试、需标记失败还是人工介入。
-- 只有可重放的状态和工具调用才自动恢复。
-- 使用 Run version、Step 状态、幂等键避免重复执行。
-- 明确“外部工具已执行但结果尚未持久化”的不确定窗口。
-
-## 4. API 建议
-
-- GET /api/ops/agent/{taskId}
-- GET /api/ops/agent?status=&page=&size=
-- POST /api/ops/agent/{taskId}/cancel
-- POST /api/ops/agent/{taskId}/retry
-
-所有接口必须执行 tenant/user/role 范围校验；taskId 本身不是授权凭证。
-
-## 5. 验收标准
-
-- 状态迁移表和非法迁移测试。
-- 并发 Cancel/Complete 不产生双终态。
-- 重试次数、退避和异常分类可配置。
-- 超时和取消能在循环检查点生效。
-- 进程重启后遗留任务按恢复策略收敛。
-- 对外部调用不确定窗口有明确幂等/人工核对方案。
-- MySQL 并发集成测试和 CI 通过。
-
-下一阶段：[Iteration 4 — 分布式 Worker](./ITERATION-4-DISTRIBUTED-WORKERS.md)。
+- 非法状态迁移和终态不可逆。
+- Cancel/Complete 竞争时最多一个终态成功。
+- Cancel 只能由 Run 所有者发起。
+- Run Deadline 和安全检查点。
+- 启动恢复不重放不确定外部调用。
+- MySQL 并发集成测试与 CI。

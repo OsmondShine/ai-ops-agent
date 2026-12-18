@@ -8,6 +8,7 @@ import static org.mockito.Mockito.*;
 import com.example.aiops.config.properties.AgentProperties;
 import com.example.aiops.context.ToolExecutionContext;
 import com.example.aiops.persistence.AgentRunPersistenceService;
+import com.example.aiops.persistence.AgentRunLifecycleService;
 import com.example.aiops.persistence.AgentRunPersistenceService.StepRef;
 import com.example.aiops.tool.AgentTool;
 import com.example.aiops.tool.OpsAiTools;
@@ -33,6 +34,7 @@ class AgentExecutionEngineTest {
     private final ToolExecutor toolExecutor = mock(ToolExecutor.class);
     private final ToolRegistry toolRegistry = mock(ToolRegistry.class);
     private final AgentRunPersistenceService persistence = mock(AgentRunPersistenceService.class);
+    private final AgentRunLifecycleService lifecycle = mock(AgentRunLifecycleService.class);
     private final JsonMapper mapper = JsonMapper.builder().build();
     private final ExecutorService llmPool = Executors.newFixedThreadPool(2);
     private AgentExecutionEngine engine;
@@ -42,7 +44,7 @@ class AgentExecutionEngineTest {
     void setUp() {
         AgentProperties properties = new AgentProperties();
         engine = new AgentExecutionEngine(llmClient, toolExecutor, toolRegistry,
-                new OpsAiTools(toolExecutor), persistence, properties,
+                new OpsAiTools(toolExecutor), persistence, lifecycle, properties,
                 new ToolResultSanitizer(mapper), mapper, llmPool);
         context = new ToolExecutionContext("tenant-a", "user-a", "test",
                 Set.of("OPS_METRICS_READ"), Set.of("default"), Set.of("gateway"), 30, "run-1");
@@ -126,7 +128,7 @@ class AgentExecutionEngineTest {
         AgentProperties limited = new AgentProperties();
         limited.setMaxLlmIterations(1);
         engine = new AgentExecutionEngine(llmClient, toolExecutor, toolRegistry,
-                new OpsAiTools(toolExecutor), persistence, limited,
+                new OpsAiTools(toolExecutor), persistence, lifecycle, limited,
                 new ToolResultSanitizer(mapper), mapper, llmPool);
 
         assertThatThrownBy(() -> engine.execute("run-1", context, "system", "diagnose", Instant.now()))
