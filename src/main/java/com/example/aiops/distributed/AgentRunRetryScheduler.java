@@ -58,7 +58,6 @@ public class AgentRunRetryScheduler {
                        error_message='Run exceeded its deadline while waiting to retry',
                        completed_at=CURRENT_TIMESTAMP(6),version=version+1
                  WHERE status='RETRY_WAIT' AND deadline_at<=CURRENT_TIMESTAMP(6)
-                   AND retry_at<=CURRENT_TIMESTAMP(6)
                 """);
     }
 }
