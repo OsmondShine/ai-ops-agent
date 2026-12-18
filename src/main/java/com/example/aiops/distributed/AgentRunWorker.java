@@ -60,7 +60,7 @@ public class AgentRunWorker {
         var lost=new java.util.concurrent.atomic.AtomicBoolean(false);
         var heartbeatTask=heartbeat.scheduleAtFixedRate(()->{
             boolean redisOk=redisLease.renew(runId,owner,LEASE_TTL);
-            boolean dbOk=leaseService.renew(runId,owner,token,LEASE_TTL);
+            boolean dbOk=redisOk && leaseService.renew(runId,owner,token,LEASE_TTL);
             if(!redisOk||!dbOk) { lost.set(true); redisLease.release(runId,owner); }
         },10,10,TimeUnit.SECONDS);
         WorkerLeaseContext.bind(runId,owner,token);
