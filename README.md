@@ -146,7 +146,16 @@ curl -X POST http://localhost:8080/api/ops/agent/diagnose \
   }'
 ```
 
-建议客户端为每个逻辑请求生成唯一幂等键，防止网络重试重复创建任务：\n\n```bash\ncurl -X POST http://localhost:8080/api/ops/agent/diagnose \\\n  -H 'Content-Type: application/json' \\\n  -H 'Idempotency-Key: diagnose-gateway-2026-12-18-001' \\\n  -d '{"serviceName":"gateway","question":"Check latency","lookbackMinutes":30}'\n```\n\n查询任务详情（任务 ID 使用诊断 API 返回的 `taskId`）：
+建议客户端为每个逻辑请求生成唯一幂等键，防止网络重试重复创建任务：
+
+```bash
+curl -X POST http://localhost:8080/api/ops/agent/diagnose \\
+  -H 'Content-Type: application/json' \\
+  -H 'Idempotency-Key: diagnose-gateway-2026-12-18-001' \\
+  -d '{"serviceName":"gateway","question":"Check latency","lookbackMinutes":30}'
+```
+
+查询任务详情（任务 ID 使用诊断 API 返回的 `taskId`）：
 
 ```bash
 curl http://localhost:8080/api/ops/agent/<taskId>
@@ -160,39 +169,32 @@ curl http://localhost:8080/api/ops/agent/<taskId>
 POST /api/ops/agent/diagnose
            |
            v
-     AgentExecutor
-           |
-           | ChatClient.prompt().tools(OpsAiTools)
+     AgentExecutor / Run Lifecycle
+           | create Run + Deadline + optional Idempotency-Key
            v
-    Spring AI ToolCallingAdvisor
+     AgentExecutionEngine (Java loop)
            |
-           | model returns ToolCall
-           v
-       OpsAiTools
+           +---- LlmClient.complete(messages)
+           |          |
+           |          v
+           |    Spring AI ChatClient (one model turn)
+           |          |
+           |          v
+           |    Assistant Tool Calls / Final Answer
            |
-           v
-      ToolExecutor
-           |
-           +---- ToolRegistry.getRequired(name)
-           +---- READ_ONLY risk check
-           +---- permission check
-           +---- bounded executor + timeout
+           +---- Tool Call validation / allowlist / budget
            |
            v
-     AgentTool.execute()
-           |
-           +---- Prometheus HTTP API
-           +---- Elasticsearch Search API
-           +---- Kubernetes API (GET only)
+      ToolExecutor / AgentTool
+           | READ_ONLY + permission + timeout + Step audit
+           v
+   Prometheus / Elasticsearch / Kubernetes (read-only)
            |
            v
-       Tool result
+      Sanitized Tool Result -> next LLM turn
            |
            v
-Spring AI appends Tool result and asks model again
-           |
-           v
-      final diagnosis
+      Final Answer / Run terminal state
 ```
 
 ## 6. Prometheus 指标映射
@@ -266,15 +268,30 @@ roleRef:
 
 当前 Iteration 1 已增加 MySQL 任务持久化和任务详情查询 API：`agent_run` 保存任务状态与最终结果，`agent_step` 保存可观测的 LLM/Tool 阶段，`agent_message` 保存用户问题和最终回答，`agent_event` 保存生命周期事件。状态更新与对应事件在同一数据库事务内提交，外部 LLM/工具调用不放在数据库事务中。
 
-Iteration 2 已将 Tool Calling 迁移为 Java 控制循环：Spring AI ChatClient 每轮只请求模型，逐请求禁用 ToolCallingAdvisor 自动执行；AgentExecutionEngine 负责校验、预算、ToolExecutor 调用和下一轮消息。MySQL V2 migration 增加 Tool Call ID、Assistant Tool Calls、Tool Result、模型元信息和 Token Usage 字段。当前同步请求尚未实现取消、崩溃恢复、租约和分布式 Worker；这些属于后续 Iteration。
+Iteration 2 已将 Tool Calling 迁移为 Java 控制循环：Spring AI ChatClient 每轮只请求模型，逐请求禁用 ToolCallingAdvisor 自动执行；AgentExecutionEngine 负责校验、预算、ToolExecutor 调用和下一轮消息。MySQL V2 migration 增加 Tool Call ID、Assistant Tool Calls、Tool Result、模型元信息和 Token Usage 字段。Iteration 3 已增加协作式取消、Deadline、手动/有界自动 Retry、请求幂等、分页查询和保守启动恢复；当前仍为同步单实例模型，不支持 Worker Lease/fencing token 和多实例恢复。
 
-## 10. 下一步扩展
+## 10. Iteration 3 生命周期 API
 
-1. Iteration 2（已实现）：Java AgentExecutionEngine 自主驱动 LLM ↔ Tool 循环，持久化 Tool Call ID、Tool Result 和 Token Usage。
-2. Iteration 3：补齐任务状态机、查询列表、取消、重试、超时、崩溃恢复和幂等控制。
-3. Iteration 4：引入 MQ、Worker、Redis 协调和任务租约，实现分布式执行。
-4. 建设企业级 RAG，将历史故障案例接入 Elasticsearch Hybrid Search / Vector Search。
-5. 增加审批服务，并使用 Micrometer / OpenTelemetry 关联 Agent Run、LLM Call、Tool Call 和外部 HTTP Span。
+```bash
+# Run 列表（tenant/user 从服务端身份上下文获取）
+curl 'http://localhost:8080/api/ops/agent/runs?page=0&size=20&status=RUNNING'
+
+# 请求取消
+curl -X POST http://localhost:8080/api/ops/agent/<taskId>/cancel
+
+# 手动创建新的 Retry Attempt（建议每次 Retry 使用新的幂等键）
+curl -X POST http://localhost:8080/api/ops/agent/<taskId>/retry \
+  -H 'Idempotency-Key: retry-gateway-2026-12-18-001'
+```
+
+Run 列表只返回当前调用者的任务，size 最大 100。Cancel 是协作式取消，不保证立即终止已发出的外部 HTTP 请求。自动 Retry 仅针对明确分类的瞬时模型网关异常，默认最多两次，退避等待仍在同步请求线程内。
+
+## 11. 后续扩展
+
+1. Iteration 1/2/3 已实现：持久化、Java 控制执行循环、生命周期、取消、Deadline、Attempt Retry、幂等、分页和保守恢复。
+2. Iteration 4：引入 MQ、Worker、Outbox、Redis Lease 和 fencing token，实现多实例分布式执行。
+3. 建设企业级 RAG，将历史故障案例接入 Elasticsearch Hybrid Search / Vector Search。
+4. 增加审批服务，并使用 Micrometer / OpenTelemetry 关联 Agent Run、LLM Call、Tool Call 和外部 HTTP Span。
 
 ## 11. 重要说明
 
