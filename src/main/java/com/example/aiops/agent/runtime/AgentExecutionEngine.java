@@ -84,9 +84,14 @@ public class AgentExecutionEngine {
             LlmResponse response;
             try {
                 response = callLlm(new LlmRequest(List.copyOf(messages), context), deadline);
-                lifecycle.checkpoint(runId, deadline);
             } catch (RuntimeException ex) {
                 persistence.failStep(llmStep, ex.getClass().getSimpleName(), "LLM request failed");
+                throw new LlmInvocationException("LLM provider invocation failed", ex);
+            }
+            try {
+                lifecycle.checkpoint(runId, deadline);
+            } catch (RuntimeException ex) {
+                persistence.failStep(llmStep, ex.getClass().getSimpleName(), "Run lifecycle checkpoint failed");
                 throw ex;
             }
 
