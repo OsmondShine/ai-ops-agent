@@ -2,6 +2,8 @@ package com.example.aiops.distributed;
 
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Counter;
+import org.springframework.amqp.core.QueueInformation;
+import org.springframework.amqp.rabbit.core.RabbitAdmin;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -13,14 +15,17 @@ import org.springframework.stereotype.Component;
 @ConditionalOnProperty(prefix="ops.agent.distributed", name="enabled", havingValue="true")
 public class DistributedRuntimeMetrics {
     private final JdbcTemplate jdbc;
+    private final RabbitAdmin rabbitAdmin;
     private final Counter started, succeeded, failed, retries, duplicateDeliveries, outboxPublished, outboxPublishFailed,
             capacityDeferred, leaseLost, fenced, cancelled, timedOut;
     private final AtomicInteger activeWorkers = new AtomicInteger();
     private final AtomicLong queued = new AtomicLong(), running = new AtomicLong(),
-            retryWaiting = new AtomicLong(), pendingOutbox = new AtomicLong(), deadOutbox = new AtomicLong(), leaseRecoveries = new AtomicLong();
+            retryWaiting = new AtomicLong(), pendingOutbox = new AtomicLong(), deadOutbox = new AtomicLong(), leaseRecoveries = new AtomicLong(),
+            oldestOutboxAgeSeconds = new AtomicLong(), expiredLeases = new AtomicLong(), rabbitQueueDepth = new AtomicLong(), rabbitDlqDepth = new AtomicLong();
 
-    public DistributedRuntimeMetrics(MeterRegistry registry, JdbcTemplate jdbc, WorkerDrainLifecycle drain) {
+    public DistributedRuntimeMetrics(MeterRegistry registry, JdbcTemplate jdbc, WorkerDrainLifecycle drain, RabbitAdmin rabbitAdmin) {
         this.jdbc = jdbc;
+        this.rabbitAdmin = rabbitAdmin;
         started = registry.counter("aiops.worker.started");
         succeeded = registry.counter("aiops.worker.succeeded");
         failed = registry.counter("aiops.worker.failed");
@@ -41,6 +46,10 @@ public class DistributedRuntimeMetrics {
         registry.gauge("aiops.outbox.pending", pendingOutbox);
         registry.gauge("aiops.outbox.dead", deadOutbox);
         registry.gauge("aiops.worker.lease.recoveries", leaseRecoveries);
+        registry.gauge("aiops.outbox.oldest.age.seconds", oldestOutboxAgeSeconds);
+        registry.gauge("aiops.worker.lease.expired", expiredLeases);
+        registry.gauge("aiops.rabbit.queue.depth", rabbitQueueDepth);
+        registry.gauge("aiops.rabbit.dlq.depth", rabbitDlqDepth);
     }
 
     public void outboxPublished() { outboxPublished.increment(); }
@@ -69,6 +78,19 @@ public class DistributedRuntimeMetrics {
                     "SELECT COUNT(*) FROM agent_outbox_dead_letter", Long.class));
             leaseRecoveries.set(jdbc.queryForObject(
                     "SELECT COALESCE(SUM(recovery_count),0) FROM agent_run", Long.class));
+            oldestOutboxAgeSeconds.set(jdbc.queryForObject("""
+                    SELECT COALESCE(TIMESTAMPDIFF(SECOND,MIN(created_at),CURRENT_TIMESTAMP(6)),0)
+                      FROM agent_outbox WHERE status='PENDING'
+                    """,Long.class));
+            expiredLeases.set(jdbc.queryForObject("""
+                    SELECT COUNT(*) FROM agent_run
+                     WHERE status IN ('RUNNING','CANCEL_REQUESTED')
+                       AND lease_until<=CURRENT_TIMESTAMP(6)
+                    """,Long.class));
+            QueueInformation queueInfo=rabbitAdmin.getQueueInfo(DistributedQueueConfiguration.QUEUE);
+            QueueInformation dlqInfo=rabbitAdmin.getQueueInfo(DistributedQueueConfiguration.DEAD_QUEUE);
+            rabbitQueueDepth.set(queueInfo==null?0:queueInfo.getMessageCount());
+            rabbitDlqDepth.set(dlqInfo==null?0:dlqInfo.getMessageCount());
         } catch (RuntimeException ignored) {
             // Metrics must never become a dependency of task execution.
         }
