@@ -713,6 +713,8 @@ class AgentPersistenceIntegrationTest {
                 .isEqualTo("RETRY_WAIT");
         assertThat(jdbc.queryForObject("SELECT execution_retry_count FROM agent_run WHERE run_id=?", Integer.class, runId))
                 .isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT retry_count FROM agent_run WHERE run_id=?",Integer.class,runId))
+                .isZero();
         assertThat(jdbc.queryForObject("SELECT running_count FROM agent_tenant_runtime_limit WHERE tenant_id=?",
                 Integer.class, caller.tenantId())).isZero();
 
