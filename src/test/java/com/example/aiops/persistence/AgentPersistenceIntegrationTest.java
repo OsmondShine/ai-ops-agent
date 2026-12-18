@@ -447,6 +447,15 @@ class AgentPersistenceIntegrationTest {
         assertThat(retry.retryOfRunId()).isEqualTo(failedId);
         assertThat(retry.deadlineAt()).isNotNull();
 
+        String parallelRetryId = UUID.randomUUID().toString();
+        assertThatThrownBy(() -> lifecycleService.createRetryRun(parallelRetryId, failedId, caller,
+                "Parallel retry", Map.of(), Instant.now().plusSeconds(60), null, null))
+                .isInstanceOf(AgentRunConflictException.class)
+                .hasMessageContaining("still active");
+        assertThatThrownBy(() -> queryService.getRunDetail(
+                parallelRetryId, caller.tenantId(), caller.userId()))
+                .isInstanceOf(AgentRunNotFoundException.class);
+
         String invalidParent = UUID.randomUUID().toString();
         String orphanCandidate = UUID.randomUUID().toString();
         persistenceService.createRun(invalidParent, caller, "Still running", Map.of());
@@ -470,6 +479,37 @@ class AgentPersistenceIntegrationTest {
         assertThat(detail.errorCode()).isEqualTo("PROCESS_RESTARTED");
         assertThat(detail.events()).extracting(AgentRunEventResponse::eventType)
                 .contains("RUN_RETRY_WAIT", "RUN_RECOVERY_FAILED");
+    }
+
+
+    @Test
+    void retryWaitCanBeCancelledWithoutLaunchingAnotherAttempt() {
+        ToolExecutionContext caller = caller("tenant-a", "user-a");
+        String runId = UUID.randomUUID().toString();
+        persistenceService.createRun(runId, caller, "Cancel retry wait", Map.of());
+        persistenceService.failRun(runId, "SocketTimeoutException", "failed");
+        lifecycleService.scheduleRetryWait(runId, 5000);
+
+        assertThat(lifecycleService.requestCancel(runId, caller.tenantId(), caller.userId())).isTrue();
+        assertThatThrownBy(() -> lifecycleService.completeRetryWait(runId))
+                .isInstanceOf(RunCancelledException.class);
+        AgentRunDetailResponse detail = queryService.getRunDetail(runId, caller.tenantId(), caller.userId());
+        assertThat(detail.status()).isEqualTo("CANCELLED");
+    }
+
+    @Test
+    void recoveryHonorsPersistedCancelRequest() {
+        ToolExecutionContext caller = caller("tenant-a", "user-a");
+        String runId = UUID.randomUUID().toString();
+        persistenceService.createRun(runId, caller, "Cancel before process restart", Map.of());
+        lifecycleService.requestCancel(runId, caller.tenantId(), caller.userId());
+
+        assertThat(lifecycleService.recoverAbandonedRuns()).isEqualTo(1);
+        AgentRunDetailResponse detail = queryService.getRunDetail(runId, caller.tenantId(), caller.userId());
+        assertThat(detail.status()).isEqualTo("CANCELLED");
+        assertThat(detail.events()).extracting(AgentRunEventResponse::eventType)
+                .contains("RUN_CANCEL_REQUESTED", "RUN_CANCELLED")
+                .doesNotContain("RUN_RECOVERY_FAILED");
     }
 
     private ToolExecutionContext caller(String tenantId, String userId) {
