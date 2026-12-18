@@ -40,3 +40,15 @@ CREATE TABLE agent_global_runtime_limit (
     CONSTRAINT chk_agent_global_limit_singleton CHECK (singleton_id=1),
     CONSTRAINT chk_agent_global_max_queued CHECK (max_queued > 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE agent_broker_dead_letter (
+    dead_letter_id BIGINT NOT NULL AUTO_INCREMENT,
+    run_id VARCHAR(128) NOT NULL,
+    message_hash CHAR(64) NOT NULL,
+    message_body TEXT NOT NULL,
+    reason VARCHAR(128) NOT NULL,
+    received_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (dead_letter_id),
+    UNIQUE KEY uk_agent_broker_dead_letter_hash (message_hash),
+    KEY idx_agent_broker_dead_letter_run (run_id,received_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
