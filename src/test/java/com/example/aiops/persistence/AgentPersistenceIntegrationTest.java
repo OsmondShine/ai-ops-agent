@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.example.aiops.context.ToolExecutionContext;
 import com.example.aiops.distributed.AgentRunSubmitService;
 import com.example.aiops.distributed.AgentRunLeaseService;
+import com.example.aiops.distributed.AgentRunLeaseRecovery;
 import com.example.aiops.distributed.WorkerLeaseContext;
 import java.time.Duration;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -651,6 +652,36 @@ class AgentPersistenceIntegrationTest {
                 .isEqualTo("SUCCEEDED");
         assertThat(jdbc.queryForObject("SELECT lease_owner FROM agent_run WHERE run_id=?", String.class, runId))
                 .isNull();
+    }
+
+
+    @Test
+    void expiredWorkerLeaseFailsRunningStepAndRedrivesOutbox() {
+        ToolExecutionContext caller = caller("tenant-recovery", "user-recovery");
+        String runId = submitService.submit(caller, "gateway", "Check lease recovery", 30,
+                Instant.now().plusSeconds(300), null).runId();
+        String owner = "worker-expired";
+        Long token = leaseService.claim(runId, owner, Duration.ofSeconds(30));
+        WorkerLeaseContext.bind(runId, owner, token);
+        try {
+            persistenceService.startStep(runId, "LLM", "chat_completion", Map.of());
+        } finally {
+            WorkerLeaseContext.clear();
+        }
+
+        jdbc.update("UPDATE agent_run SET lease_until=TIMESTAMPADD(SECOND,-1,CURRENT_TIMESTAMP(6)) WHERE run_id=?",
+                runId);
+        new AgentRunLeaseRecovery(jdbc).recoverExpiredLeases();
+
+        assertThat(jdbc.queryForObject("SELECT status FROM agent_run WHERE run_id=?", String.class, runId))
+                .isEqualTo("QUEUED");
+        assertThat(jdbc.queryForObject("SELECT recovery_count FROM agent_run WHERE run_id=?", Integer.class, runId))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT status FROM agent_step WHERE run_id=?", String.class, runId))
+                .isEqualTo("FAILED");
+        assertThat(jdbc.queryForObject("SELECT status FROM agent_outbox WHERE aggregate_id=?", String.class, runId))
+                .isEqualTo("PENDING");
+        assertThat(leaseService.claim(runId, "worker-recovered", Duration.ofSeconds(30))).isEqualTo(2L);
     }
 
     @Test
