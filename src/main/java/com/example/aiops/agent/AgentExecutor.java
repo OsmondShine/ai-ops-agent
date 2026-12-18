@@ -123,7 +123,7 @@ public class AgentExecutor {
         boolean runCreated = false;
         try {
             Instant deadline = createdAt.plusSeconds(properties.getMaxExecutionSeconds());
-            String hash = requestHash(request.serviceName(), request.question(), lookback, context.environment());
+            String hash = requestHash(retryOfRunId, request.serviceName(), request.question(), lookback, context.environment());
             if (retryOfRunId != null) {
                 lifecycleService.createRetryRun(taskId, retryOfRunId, context, request.question(),
                         requestSnapshot, deadline, idempotencyKey, hash);
@@ -198,9 +198,10 @@ public class AgentExecutor {
         return current;
     }
 
-    private String requestHash(String service, String question, int lookback, String environment) {
-        String canonical = service.length() + ":" + service + question.length() + ":" + question
-                + lookback + ":" + environment.length() + ":" + environment;
+    private String requestHash(String retryOfRunId, String service, String question, int lookback, String environment) {
+        String parent = retryOfRunId == null ? "" : retryOfRunId;
+        String canonical = parent.length() + ":" + parent + service.length() + ":" + service
+                + question.length() + ":" + question + lookback + ":" + environment.length() + ":" + environment;
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                     .digest(canonical.getBytes(StandardCharsets.UTF_8)));
