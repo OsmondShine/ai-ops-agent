@@ -38,7 +38,7 @@ class AgentExecutorRetryTest {
         AgentResponse response = executor.execute(new AgentRequest("gateway", "Check latency", 30));
 
         assertThat(response.answer()).isEqualTo("Recovered answer");
-        verify(persistence, times(1)).failRun(anyString(), eq("IllegalStateException"), anyString());
+        verify(persistence, times(1)).failRun(anyString(), eq("LlmInvocationException"), anyString());
         verify(lifecycle).scheduleRetryWait(anyString(), eq(1L));
         verify(lifecycle, never()).completeRetryWait(anyString());
         verify(lifecycle).createRetryRun(anyString(), anyString(), any(), anyString(), any(),
