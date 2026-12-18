@@ -1,0 +1,61 @@
+package com.example.aiops.distributed;
+
+import java.util.List;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+
+@Component
+@ConditionalOnProperty(prefix="ops.agent.distributed", name="enabled", havingValue="true")
+public class AgentRunLeaseRecovery {
+    private static final Logger log=LoggerFactory.getLogger(AgentRunLeaseRecovery.class);
+    private final JdbcTemplate jdbc;
+    public AgentRunLeaseRecovery(JdbcTemplate jdbc){this.jdbc=jdbc;}
+
+    @Scheduled(fixedDelayString="${ops.agent.distributed.recovery-poll-millis:5000}")
+    @Transactional
+    public void recoverExpiredLeases(){
+        List<String> expired=jdbc.query("""
+                SELECT run_id FROM agent_run
+                 WHERE status='RUNNING' AND lease_until IS NOT NULL
+                   AND lease_until<=CURRENT_TIMESTAMP(6)
+                 ORDER BY lease_until LIMIT 50 FOR UPDATE SKIP LOCKED
+                """,(rs,n)->rs.getString(1));
+        for(String runId:expired){
+            int changed=jdbc.update("""
+                    UPDATE agent_run SET status='QUEUED',lease_owner=NULL,lease_until=NULL,
+                           heartbeat_at=NULL,recovery_count=recovery_count+1,version=version+1
+                     WHERE run_id=? AND status='RUNNING' AND lease_until<=CURRENT_TIMESTAMP(6)
+                    """,runId);
+            if(changed!=1)continue;
+            jdbc.update("""
+                    UPDATE agent_step SET status='FAILED',error_code='WORKER_LEASE_EXPIRED',
+                           error_message='Worker lease expired; run will be redelivered',
+                           completed_at=CURRENT_TIMESTAMP(6),
+                           duration_ms=TIMESTAMPDIFF(MICROSECOND,started_at,CURRENT_TIMESTAMP(6)) DIV 1000
+                     WHERE run_id=? AND status='RUNNING'
+                    """,runId);
+            jdbc.update("""
+                    INSERT INTO agent_event(run_id,event_type,event_payload)
+                    VALUES(?,'RUN_LEASE_EXPIRED',JSON_OBJECT('requeued',true))
+                    """,runId);
+            int outbox=jdbc.update("""
+                    UPDATE agent_outbox SET status='PENDING',available_at=CURRENT_TIMESTAMP(6),
+                           published_at=NULL,last_error=NULL
+                     WHERE aggregate_id=? AND event_type='AGENT_RUN_QUEUED'
+                    """,runId);
+            if(outbox==0){
+                jdbc.update("""
+                        INSERT INTO agent_outbox(outbox_id,aggregate_id,event_type,payload)
+                        VALUES(?,?,'AGENT_RUN_QUEUED',JSON_OBJECT('runId',?))
+                        """,UUID.randomUUID().toString(),runId,runId);
+            }
+            log.warn("Expired worker lease recovered and requeued: runId={}",runId);
+        }
+    }
+}
