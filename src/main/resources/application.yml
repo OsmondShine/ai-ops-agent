@@ -9,6 +9,9 @@ spring:
     publisher-returns: true
     template:
       mandatory: true
+    listener:
+      simple:
+        prefetch: 1
     host: ${RABBITMQ_HOST:localhost}
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USERNAME:guest}
@@ -81,6 +84,7 @@ ops:
       enabled: ${AGENT_DISTRIBUTED_ENABLED:false}
       outbox-poll-millis: ${AGENT_OUTBOX_POLL_MILLIS:500}
       lease-ttl-seconds: ${AGENT_LEASE_TTL_SECONDS:30}
+      worker-concurrency: ${AGENT_WORKER_CONCURRENCY:2}
       recovery-poll-millis: ${AGENT_RECOVERY_POLL_MILLIS:5000}
   prometheus:
     base-url: ${PROMETHEUS_URL:http://localhost:9090}
