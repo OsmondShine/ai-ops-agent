@@ -58,12 +58,12 @@ public class AgentRunWorker {
                     """,runId);
             return;
         }
-        Long token=leaseService.claim(runId,owner,LEASE_TTL);
+        Long token=leaseService.claim(runId,owner,leaseTtl);
         if(token==null){redisLease.release(runId,owner);return;}
         var lost=new java.util.concurrent.atomic.AtomicBoolean(false);
         var heartbeatTask=heartbeat.scheduleAtFixedRate(()->{
-            boolean redisOk=redisLease.renew(runId,owner,LEASE_TTL);
-            boolean dbOk=redisOk && leaseService.renew(runId,owner,token,LEASE_TTL);
+            boolean redisOk=redisLease.renew(runId,owner,leaseTtl);
+            boolean dbOk=redisOk && leaseService.renew(runId,owner,token,leaseTtl);
             if(!redisOk||!dbOk) { lost.set(true); redisLease.release(runId,owner); }
         },10,10,TimeUnit.SECONDS);
         WorkerLeaseContext.bind(runId,owner,token);
