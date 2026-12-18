@@ -4,6 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.example.aiops.context.ToolExecutionContext;
+import java.time.Instant;
+import com.example.aiops.persistence.AgentRunLifecycleService;
+import com.example.aiops.persistence.RunCancelledException;
+import com.example.aiops.persistence.RunTimedOutException;
 import java.util.Map;
 import java.util.List;
 import java.util.Set;
@@ -31,6 +35,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @Import({
         AgentRunPersistenceService.class,
         AgentRunQueryService.class,
+        AgentRunLifecycleService.class,
         AgentPersistenceIntegrationTest.JacksonTestConfiguration.class
 })
 class AgentPersistenceIntegrationTest {
@@ -56,6 +61,9 @@ class AgentPersistenceIntegrationTest {
 
     @Autowired
     private AgentRunQueryService queryService;
+
+    @Autowired
+    private AgentRunLifecycleService lifecycleService;
 
     @Test
     void persistsSuccessfulRunStepsMessagesAndEvents() {
@@ -193,6 +201,62 @@ class AgentPersistenceIntegrationTest {
         assertThat(detail.messages().get(2).role()).isEqualTo("TOOL");
         assertThat(detail.messages().get(2).toolCallId()).isEqualTo("call-123");
         assertThat(detail.messages().get(2).toolName()).isEqualTo("query_service_metrics");
+    }
+
+
+    @Test
+    void cancellationMovesThroughRequestedToCancelledAndPersistsEvents() {
+        String runId = UUID.randomUUID().toString();
+        ToolExecutionContext caller = caller("tenant-a", "user-a");
+        persistenceService.createRun(runId, caller, "Cancel this run", Map.of());
+
+        assertThat(lifecycleService.requestCancel(runId, caller.tenantId(), caller.userId())).isTrue();
+        assertThatThrownBy(() -> lifecycleService.checkpoint(runId, Instant.now().plusSeconds(60)))
+                .isInstanceOf(RunCancelledException.class);
+
+        AgentRunDetailResponse detail = queryService.getRunDetail(runId, caller.tenantId(), caller.userId());
+        assertThat(detail.status()).isEqualTo("CANCELLED");
+        assertThat(detail.cancelRequested()).isTrue();
+        assertThat(detail.events()).extracting(AgentRunEventResponse::eventType)
+                .contains("RUN_CANCEL_REQUESTED", "RUN_CANCELLED");
+        assertThat(lifecycleService.requestCancel(runId, caller.tenantId(), caller.userId())).isFalse();
+    }
+
+    @Test
+    void runDeadlineTransitionsToTimedOutAndCommitsEvent() {
+        String runId = UUID.randomUUID().toString();
+        ToolExecutionContext caller = caller("tenant-a", "user-a");
+        persistenceService.createRun(runId, caller, "Timeout this run", Map.of());
+
+        assertThatThrownBy(() -> lifecycleService.checkpoint(runId, Instant.now().minusSeconds(1)))
+                .isInstanceOf(RunTimedOutException.class);
+
+        AgentRunDetailResponse detail = queryService.getRunDetail(runId, caller.tenantId(), caller.userId());
+        assertThat(detail.status()).isEqualTo("TIMED_OUT");
+        assertThat(detail.events()).extracting(AgentRunEventResponse::eventType)
+                .contains("RUN_TIMED_OUT");
+    }
+
+    @Test
+    void startupRecoveryFailsAbandonedRunAndRunningStepsWithoutReplay() {
+        String runId = UUID.randomUUID().toString();
+        ToolExecutionContext caller = caller("tenant-a", "user-a");
+        persistenceService.createRun(runId, caller, "Recover this run", Map.of());
+        AgentRunPersistenceService.StepRef step = persistenceService.startStep(
+                runId, "TOOL", "query_service_metrics", Map.of("argumentCount", 1));
+
+        assertThat(lifecycleService.recoverAbandonedRuns()).isEqualTo(1);
+
+        AgentRunDetailResponse detail = queryService.getRunDetail(runId, caller.tenantId(), caller.userId());
+        assertThat(detail.status()).isEqualTo("FAILED");
+        assertThat(detail.errorCode()).isEqualTo("PROCESS_RESTARTED");
+        assertThat(detail.steps()).singleElement().satisfies(saved -> {
+            assertThat(saved.stepId()).isEqualTo(step.stepId());
+            assertThat(saved.status()).isEqualTo("FAILED");
+            assertThat(saved.errorCode()).isEqualTo("PROCESS_RESTARTED");
+        });
+        assertThat(detail.events()).extracting(AgentRunEventResponse::eventType)
+                .contains("RUN_RECOVERY_FAILED");
     }
 
     private ToolExecutionContext caller(String tenantId, String userId) {
