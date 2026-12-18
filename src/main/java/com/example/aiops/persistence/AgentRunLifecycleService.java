@@ -95,7 +95,7 @@ public class AgentRunLifecycleService {
     @Transactional
     public int linkRetry(String originalRunId, String retryRunId, String tenantId, String userId) {
         List<RetryParent> parents = jdbc.query("""
-                SELECT status, attempt_no, COALESCE(retry_of_run_id, run_id) AS root_run_id
+                SELECT status, attempt_no, COALESCE(retry_root_run_id, run_id) AS root_run_id
                   FROM agent_run
                  WHERE run_id=? AND tenant_id=? AND user_id=? FOR UPDATE
                 """, (rs, n) -> new RetryParent(rs.getString("status"),
@@ -121,9 +121,9 @@ public class AgentRunLifecycleService {
         if (changedRoot != 1) throw new AgentRunConflictException("Concurrent retry request rejected");
         int attempt = retryCount + 2;
         int changed = jdbc.update("""
-                UPDATE agent_run SET retry_of_run_id=?, attempt_no=?, version=version+1
+                UPDATE agent_run SET retry_of_run_id=?, retry_root_run_id=?, attempt_no=?, version=version+1
                  WHERE run_id=? AND tenant_id=? AND user_id=? AND status='RUNNING'
-                """, originalRunId, attempt, retryRunId, tenantId, userId);
+                """, originalRunId, parent.rootRunId(), attempt, retryRunId, tenantId, userId);
         if (changed != 1) throw new IllegalStateException("Retry run is missing or not RUNNING");
         appendEvent(retryRunId, "RUN_RETRY_CREATED",
                 Map.of("retryOfRunId", originalRunId, "rootRunId", parent.rootRunId(), "attemptNo", attempt));
