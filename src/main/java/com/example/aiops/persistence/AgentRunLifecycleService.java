@@ -103,6 +103,7 @@ public class AgentRunLifecycleService {
         if (!"RETRY_WAIT".equals(states.getFirst())) {
             throw new AgentRunConflictException("Run is not waiting for retry");
         }
+        AgentRunStatus.RETRY_WAIT.requireTransitionTo(AgentRunStatus.FAILED);
         int changed = jdbc.update("""
                 UPDATE agent_run SET status='FAILED', retry_at=NULL, version=version+1
                  WHERE run_id=? AND status='RETRY_WAIT'
@@ -210,6 +211,7 @@ public class AgentRunLifecycleService {
             throw new AgentRunConflictException("Only FAILED, TIMED_OUT or RETRY_WAIT runs can be retried");
         }
         if (parentStatus == AgentRunStatus.RETRY_WAIT) {
+            parentStatus.requireTransitionTo(AgentRunStatus.FAILED);
             int ready = jdbc.update("""
                     UPDATE agent_run SET status='FAILED', retry_at=NULL, version=version+1
                      WHERE run_id=? AND status='RETRY_WAIT'
