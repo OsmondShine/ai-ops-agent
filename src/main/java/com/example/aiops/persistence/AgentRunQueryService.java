@@ -92,7 +92,53 @@ public class AgentRunQueryService {
                 events.items(), events.truncated());
     }
 
-    private <T> BoundedResult<T> queryBounded(
+
+    @Transactional(readOnly = true)
+    public AgentRunPageResponse listRuns(String tenantId, String userId, String status, int page, int size) {
+        if (tenantId == null || tenantId.isBlank() || userId == null || userId.isBlank()) {
+            throw new SecurityException("Caller identity is missing");
+        }
+        if (page < 0) throw new IllegalArgumentException("page must be >= 0");
+        if (size < 1 || size > 100) throw new IllegalArgumentException("size must be between 1 and 100");
+        String normalizedStatus = status == null || status.isBlank() ? null : status.trim().toUpperCase();
+        if (normalizedStatus != null) {
+            try { AgentRunStatus.valueOf(normalizedStatus); }
+            catch (IllegalArgumentException ex) { throw new IllegalArgumentException("Unsupported Run status"); }
+        }
+        Long total = normalizedStatus == null
+                ? jdbcTemplate.queryForObject("SELECT COUNT(*) FROM agent_run WHERE tenant_id=? AND user_id=?",
+                        Long.class, tenantId, userId)
+                : jdbcTemplate.queryForObject("SELECT COUNT(*) FROM agent_run WHERE tenant_id=? AND user_id=? AND status=?",
+                        Long.class, tenantId, userId, normalizedStatus);
+        long offset = (long) page * size;
+        List<AgentRunSummaryResponse> items = normalizedStatus == null
+                ? jdbcTemplate.query("""
+                    SELECT run_id, agent_code, task_description, status, current_step, total_tokens,
+                           total_tool_calls, attempt_no, retry_of_run_id, created_at, started_at,
+                           completed_at, error_code
+                      FROM agent_run WHERE tenant_id=? AND user_id=?
+                     ORDER BY created_at DESC, run_id DESC LIMIT ? OFFSET ?
+                    """, this::mapSummary, tenantId, userId, size, offset)
+                : jdbcTemplate.query("""
+                    SELECT run_id, agent_code, task_description, status, current_step, total_tokens,
+                           total_tool_calls, attempt_no, retry_of_run_id, created_at, started_at,
+                           completed_at, error_code
+                      FROM agent_run WHERE tenant_id=? AND user_id=? AND status=?
+                     ORDER BY created_at DESC, run_id DESC LIMIT ? OFFSET ?
+                    """, this::mapSummary, tenantId, userId, normalizedStatus, size, offset);
+        long count = total == null ? 0 : total;
+        int pages = (int) Math.min(Integer.MAX_VALUE, (count + size - 1) / size);
+        return new AgentRunPageResponse(items, page, size, count, pages);
+    }
+
+    private AgentRunSummaryResponse mapSummary(ResultSet rs, int rowNum) throws SQLException {
+        return new AgentRunSummaryResponse(rs.getString("run_id"), rs.getString("agent_code"),
+                rs.getString("task_description"), rs.getString("status"), rs.getInt("current_step"),
+                rs.getLong("total_tokens"), rs.getInt("total_tool_calls"), rs.getInt("attempt_no"),
+                rs.getString("retry_of_run_id"), instant(rs, "created_at"), instant(rs, "started_at"),
+                instant(rs, "completed_at"), rs.getString("error_code"));
+    }
+\n    private <T> BoundedResult<T> queryBounded(
             String sql, RowMapper<T> mapper, String runId, int limit) {
         List<T> rows = jdbcTemplate.query(sql, mapper, runId, limit + 1);
         boolean truncated = rows.size() > limit;
