@@ -158,6 +158,42 @@ class AgentPersistenceIntegrationTest {
                 .isInstanceOf(SecurityException.class);
     }
 
+    @Test
+    void persistsAssistantToolCallsToolResultsAndTokenUsage() {
+        String runId = UUID.randomUUID().toString();
+        ToolExecutionContext caller = caller("tenant-a", "user-a");
+        persistenceService.createRun(runId, caller, "Diagnose gateway latency", Map.of());
+        AgentRunPersistenceService.StepRef step = persistenceService.startStep(
+                runId, "TOOL", "query_service_metrics", Map.of("argumentCount", 2), "call-123");
+        persistenceService.completeStep(step, Map.of("resultKeys", 3));
+        String arguments = """
+                {"serviceName":"gateway"}
+                """.trim();
+        String toolResult = """
+                {"ok":true,"p95":120}
+                """.trim();
+        persistenceService.appendAssistantMessage(runId, "", List.of(Map.of(
+                "id", "call-123", "type", "function", "name", "query_service_metrics",
+                "arguments", arguments)),
+                "spring-ai-openai-compatible", "test-model", "tool_calls", 12, 4, 16, false);
+        persistenceService.appendToolMessage(runId, "call-123", "query_service_metrics", toolResult);
+        persistenceService.completeRun(runId, "Gateway P95 is elevated.");
+        AgentRunDetailResponse detail = queryService.getRunDetail(runId, caller.tenantId(), caller.userId());
+
+        assertThat(detail.totalTokens()).isEqualTo(16);
+        assertThat(detail.steps()).singleElement().satisfies(saved -> {
+            assertThat(saved.toolCallId()).isEqualTo("call-123");
+            assertThat(saved.status()).isEqualTo("SUCCEEDED");
+        });
+        assertThat(detail.messages()).hasSize(4);
+        assertThat(detail.messages().get(1).role()).isEqualTo("ASSISTANT");
+        assertThat(detail.messages().get(1).toolCalls().get(0).get("id").asText()).isEqualTo("call-123");
+        assertThat(detail.messages().get(1).model()).isEqualTo("test-model");
+        assertThat(detail.messages().get(2).role()).isEqualTo("TOOL");
+        assertThat(detail.messages().get(2).toolCallId()).isEqualTo("call-123");
+        assertThat(detail.messages().get(2).toolName()).isEqualTo("query_service_metrics");
+    }
+
     private ToolExecutionContext caller(String tenantId, String userId) {
         return new ToolExecutionContext(
                 tenantId, userId, "test", Set.of("OPS_METRICS_READ"),

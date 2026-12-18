@@ -2,6 +2,7 @@ package com.example.aiops.persistence;
 
 import com.example.aiops.context.ToolExecutionContext;
 import java.util.Map;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -42,6 +43,11 @@ public class AgentRunPersistenceService {
 
     @Transactional
     public StepRef startStep(String runId, String stepType, String name, Object input) {
+        return startStep(runId, stepType, name, input, null);
+    }
+
+    @Transactional
+    public StepRef startStep(String runId, String stepType, String name, Object input, String toolCallId) {
         Integer nextStepNo = jdbcTemplate.queryForObject(
                 "SELECT next_step_no FROM agent_run WHERE run_id = ? FOR UPDATE",
                 Integer.class, runId);
@@ -60,9 +66,9 @@ public class AgentRunPersistenceService {
         String stepId = UUID.randomUUID().toString();
         jdbcTemplate.update("""
                 INSERT INTO agent_step
-                    (step_id, run_id, step_no, step_type, name, status, input_json)
-                VALUES (?, ?, ?, ?, ?, 'RUNNING', CAST(? AS JSON))
-                """, stepId, runId, nextStepNo, stepType, name, toJson(input));
+                    (step_id, run_id, step_no, step_type, name, tool_call_id, status, input_json)
+                VALUES (?, ?, ?, ?, ?, ?, 'RUNNING', CAST(? AS JSON))
+                """, stepId, runId, nextStepNo, stepType, name, toolCallId, toJson(input));
         appendEvent(runId, "STEP_STARTED",
                 Map.of("stepId", stepId, "stepNo", nextStepNo, "stepType", stepType, "name", name));
         return new StepRef(stepId, runId, nextStepNo);
@@ -128,19 +134,60 @@ public class AgentRunPersistenceService {
         }
     }
 
+    @Transactional
+    public void appendAssistantMessage(String runId, String content, Object toolCalls,
+                                       String provider, String model, String finishReason,
+                                       Integer promptTokens, Integer completionTokens,
+                                       int totalTokens, boolean tokenUsageEstimated) {
+        Map<String, Object> metadata = new java.util.LinkedHashMap<>();
+        metadata.put("tokenUsageEstimated", tokenUsageEstimated);
+        metadata.put("iterationProtocol", "user-controlled");
+        int updated = jdbcTemplate.update("""
+                UPDATE agent_run SET total_tokens = total_tokens + ?, version = version + 1
+                 WHERE run_id = ? AND status = 'RUNNING'
+                """, totalTokens, runId);
+        if (updated != 1) throw new IllegalStateException("Agent run is not RUNNING: " + runId);
+        appendMessage(runId, null, "ASSISTANT", content == null ? "" : content,
+                null, null, toolCalls, metadata, provider, model, finishReason, promptTokens, completionTokens);
+        int count = toolCalls instanceof java.util.Collection<?> c ? c.size() : 0;
+        appendEvent(runId, "LLM_RESPONSE_RECORDED", Map.of(
+                "toolCallCount", count, "totalTokens", totalTokens,
+                "tokenUsageEstimated", tokenUsageEstimated));
+    }
+
+    @Transactional
+    public void appendToolMessage(String runId, String toolCallId, String toolName, String content) {
+        appendMessage(runId, null, "TOOL", content, toolCallId, toolName,
+                List.of(), Map.of("sanitized", true), null, null, null, null, null);
+        appendEvent(runId, "TOOL_RESULT_RECORDED",
+                Map.of("toolCallId", toolCallId, "toolName", toolName));
+    }
+
     private void appendMessage(String runId, String stepId, String role, String content) {
+        appendMessage(runId, stepId, role, content, null, null,
+                List.of(), Map.of(), null, null, null, null, null);
+    }
+
+    private void appendMessage(String runId, String stepId, String role, String content,
+                               String toolCallId, String toolName, Object toolCalls, Object metadata,
+                               String provider, String model, String finishReason,
+                               Integer promptTokens, Integer completionTokens) {
         Integer messageNo = jdbcTemplate.queryForObject(
                 "SELECT next_message_no FROM agent_run WHERE run_id = ? FOR UPDATE",
                 Integer.class, runId);
-        if (messageNo == null) {
-            throw new IllegalStateException("Agent run not found: " + runId);
-        }
-        jdbcTemplate.update("UPDATE agent_run SET next_message_no = next_message_no + 1 WHERE run_id = ?",
-                runId);
+        if (messageNo == null) throw new IllegalStateException("Agent run not found: " + runId);
+        jdbcTemplate.update("UPDATE agent_run SET next_message_no = next_message_no + 1 WHERE run_id = ?", runId);
         jdbcTemplate.update("""
-                INSERT INTO agent_message (message_id, run_id, message_no, step_id, role, content)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """, UUID.randomUUID().toString(), runId, messageNo, stepId, role, content);
+                INSERT INTO agent_message
+                    (message_id, run_id, message_no, step_id, role, content, tool_call_id, tool_name,
+                     tool_calls_json, metadata_json, provider, model, finish_reason,
+                     prompt_tokens, completion_tokens, token_count)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON), CAST(? AS JSON), ?, ?, ?, ?, ?, ?)
+                """,
+                UUID.randomUUID().toString(), runId, messageNo, stepId, role, content,
+                toolCallId, toolName, toJson(toolCalls), toJson(metadata), provider, model,
+                finishReason, promptTokens, completionTokens,
+                (promptTokens == null ? 0 : promptTokens) + (completionTokens == null ? 0 : completionTokens));
     }
 
     private void appendEvent(String runId, String eventType, Object payload) {

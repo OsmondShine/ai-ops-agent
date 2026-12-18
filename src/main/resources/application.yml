@@ -19,7 +19,7 @@ spring:
     chat:
       client:
         tool-calling:
-          enabled: true
+          enabled: false
     openai:
       # 可指向 OpenAI、LiteLLM、vLLM 或其他 OpenAI-compatible Gateway。
       base-url: ${LLM_GATEWAY_BASE_URL:https://api-inference.modelscope.cn/v1/}
@@ -53,6 +53,14 @@ ops:
   agent:
     max-lookback-minutes: 120
     default-lookback-minutes: 30
+    max-llm-iterations: 8
+    max-tool-calls: 8
+    max-execution-seconds: 600
+    max-llm-call-seconds: 120
+    max-total-tokens: 32000
+    max-messages: 64
+    max-tool-call-arguments-bytes: 16384
+    max-tool-result-bytes: 32768
   prometheus:
     base-url: ${PROMETHEUS_URL:http://localhost:9090}
     service-label: ${PROMETHEUS_SERVICE_LABEL:application}

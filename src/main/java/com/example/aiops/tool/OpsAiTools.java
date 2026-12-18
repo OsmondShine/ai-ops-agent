@@ -2,6 +2,7 @@ package com.example.aiops.tool;
 
 import com.example.aiops.context.ToolExecutionContext;
 import java.util.Map;
+import java.util.Set;
 
 import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.tool.annotation.Tool;
@@ -10,6 +11,35 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class OpsAiTools {
+    private static final Map<String, Set<String>> MODEL_TOOL_ARGUMENTS = Map.of(
+            "query_service_metrics", Set.of("serviceName", "lookbackMinutes"),
+            "analyze_http_traffic", Set.of("serviceName", "lookbackMinutes", "topN"),
+            "search_service_logs", Set.of("serviceName", "keyword", "logType", "lookbackMinutes"));
+
+    public Set<String> exposedToolNames() { return MODEL_TOOL_ARGUMENTS.keySet(); }
+
+    public void validateModelArguments(String toolName, Map<String, Object> arguments) {
+        Set<String> allowed = MODEL_TOOL_ARGUMENTS.get(toolName);
+        if (allowed == null) throw new SecurityException("Tool is not exposed to the model");
+        if (!allowed.containsAll(arguments.keySet())) throw new IllegalArgumentException("Unsupported tool argument");
+        if (!arguments.containsKey("serviceName") || !arguments.containsKey("lookbackMinutes")) {
+            throw new IllegalArgumentException("Required tool arguments are missing");
+        }
+        if (!(arguments.get("serviceName") instanceof String)
+                || !(arguments.get("lookbackMinutes") instanceof Number)) {
+            throw new IllegalArgumentException("Tool argument types are invalid");
+        }
+        Number lookback = (Number) arguments.get("lookbackMinutes");
+        if (lookback.doubleValue() != lookback.intValue()) throw new IllegalArgumentException("lookbackMinutes must be an integer");
+        if (arguments.containsKey("topN") && !(arguments.get("topN") instanceof Number)) {
+            throw new IllegalArgumentException("topN must be numeric");
+        }
+        for (String key : Set.of("keyword", "logType")) {
+            if (arguments.containsKey(key) && !(arguments.get(key) instanceof String)) {
+                throw new IllegalArgumentException(key + " must be a string");
+            }
+        }
+    }
 
     private final ToolExecutor toolExecutor;
 

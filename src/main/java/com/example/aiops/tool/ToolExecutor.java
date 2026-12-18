@@ -16,6 +16,7 @@ import java.util.concurrent.TimeoutException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -28,7 +29,7 @@ public class ToolExecutor {
     private final AgentRunPersistenceService persistenceService;
 
     @Autowired
-    public ToolExecutor(ToolRegistry registry, ExecutorService toolExecutor,
+    public ToolExecutor(ToolRegistry registry, @Qualifier("toolCallExecutor") ExecutorService toolExecutor,
                         AgentRunPersistenceService persistenceService) {
         this.registry = registry;
         this.toolExecutor = toolExecutor;
@@ -48,6 +49,13 @@ public class ToolExecutor {
     public Map<String, Object> execute(String toolName,
                                        Map<String, Object> arguments,
                                        ToolExecutionContext context) {
+        return execute(toolName, arguments, context, null);
+    }
+
+    public Map<String, Object> execute(String toolName,
+                                       Map<String, Object> arguments,
+                                       ToolExecutionContext context,
+                                       String toolCallId) {
         AgentTool tool = registry.getRequired(toolName);
         ToolDescriptor descriptor = tool.descriptor();
 
@@ -64,9 +72,9 @@ public class ToolExecutor {
             throw new SecurityException("Permission denied for tool: " + toolName);
         }
 
-        log.info("Tool start: name={}, taskId={}, tenant={}, user={}, env={}, args={}",
+        log.info("Tool start: name={}, taskId={}, tenant={}, user={}, env={}, argumentNames={}, argumentCount={}",
                 toolName, context.taskId(), context.tenantId(), context.userId(),
-                context.environment(), arguments);
+                context.environment(), arguments.keySet().stream().sorted().toList(), arguments.size());
         log.debug("Tool descriptor: name={}, timeoutMs={}, requiredPermissions={}",
                 toolName, descriptor.timeout().toMillis(), descriptor.requiredPermissions());
 
@@ -76,7 +84,7 @@ public class ToolExecutor {
                 "argumentNames", arguments.keySet().stream().sorted().toList(),
                 "argumentCount", arguments.size());
         StepRef step = persistenceService == null ? null
-                : persistenceService.startStep(context.taskId(), "TOOL", toolName, safeInput);
+                : persistenceService.startStep(context.taskId(), "TOOL", toolName, safeInput, toolCallId);
         Instant startedAt = Instant.now();
         Map<String, String> mdc = OpsLogContext.snapshot();
 

@@ -265,11 +265,11 @@ roleRef:
 
 当前 Iteration 1 已增加 MySQL 任务持久化和任务详情查询 API：`agent_run` 保存任务状态与最终结果，`agent_step` 保存可观测的 LLM/Tool 阶段，`agent_message` 保存用户问题和最终回答，`agent_event` 保存生命周期事件。状态更新与对应事件在同一数据库事务内提交，外部 LLM/工具调用不放在数据库事务中。
 
-注意：当前仍使用 Spring AI 自动 Tool Calling，数据库记录的是一次 LLM 阶段和 ToolExecutor 入口/出口可见的工具步骤，不代表完整保存了每轮 provider 原始消息、原始 Tool Call ID 或所有中间 assistant/tool message。当前同步请求尚未实现取消、崩溃恢复、租约和分布式 Worker；这些属于后续 Iteration。MySQL 集成测试使用 Testcontainers 启动真实 MySQL 8，覆盖成功/失败状态流转、JSON 持久化、消息/事件顺序及租户/用户隔离。
+Iteration 2 已将 Tool Calling 迁移为 Java 控制循环：Spring AI ChatClient 每轮只请求模型，逐请求禁用 ToolCallingAdvisor 自动执行；AgentExecutionEngine 负责校验、预算、ToolExecutor 调用和下一轮消息。MySQL V2 migration 增加 Tool Call ID、Assistant Tool Calls、Tool Result、模型元信息和 Token Usage 字段。当前同步请求尚未实现取消、崩溃恢复、租约和分布式 Worker；这些属于后续 Iteration。
 
 ## 10. 下一步扩展
 
-1. Iteration 2：将 Spring AI 自动 Tool Calling 替换为 User-Controlled Tool Calling loop，完整捕获每轮 LLM Message、Tool Call ID 和 Tool Result。
+1. Iteration 2（已实现）：Java AgentExecutionEngine 自主驱动 LLM ↔ Tool 循环，持久化 Tool Call ID、Tool Result 和 Token Usage。
 2. Iteration 3：补齐任务状态机、查询列表、取消、重试、超时、崩溃恢复和幂等控制。
 3. Iteration 4：引入 MQ、Worker、Redis 协调和任务租约，实现分布式执行。
 4. 建设企业级 RAG，将历史故障案例接入 Elasticsearch Hybrid Search / Vector Search。
@@ -277,4 +277,4 @@ roleRef:
 
 ## 11. 重要说明
 
-本代码是可扩展的工程起点，不是生产就绪的自动运维系统。它实现了只读工具、执行前权限检查、工具超时、Spring AI 工具循环，以及 Iteration 1 的 MySQL 任务/步骤/消息/事件持久化；尚未实现审批执行、RAG、分布式限流、OAuth2 登录、任务恢复和生产级审计治理。请先在测试环境接入真实的 Prometheus、Elasticsearch 和 Kubernetes，再考虑扩展写操作。
+本代码是可扩展的工程起点，不是生产就绪的自动运维系统。它实现了只读工具、执行前权限检查、工具超时、Java 控制的 Tool Calling 循环，以及 Iteration 1/2 的 MySQL 任务/步骤/消息/事件/Tool Call 协议持久化；尚未实现审批执行、RAG、分布式限流、OAuth2 登录、任务恢复和生产级审计治理。请先在测试环境接入真实的 Prometheus、Elasticsearch 和 Kubernetes，再考虑扩展写操作。

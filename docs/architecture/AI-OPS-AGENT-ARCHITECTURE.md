@@ -40,7 +40,7 @@ AI Ops Agent 是基于 Java/Spring AI 的企业级智能运维诊断系统。用
 当前是**只读运维诊断工程起点**，不是自动修复平台：
 - 已有 Prometheus 指标查询、Elasticsearch 日志检索、Kubernetes Pods/Events 只读查询。
 - 不允许 Shell、任意 SQL、任意 PromQL、Kubernetes 写操作或任意远程命令。
-- 当前使用 Spring AI 自动 Tool Calling。
+- 已迁移为 Java Runtime 自主控制 Tool Calling 循环，Spring AI ChatClient 仅负责单轮模型请求和工具 Schema 适配。
 - Iteration 1 已接入 MySQL Run/Step/Message/Event 持久化和任务详情查询。
 - 取消、重试、崩溃恢复、分布式调度、完整 RAG 和审批工作流尚未形成完整实现。
 
@@ -134,9 +134,11 @@ OpsAgentController
 AgentExecutor
         │ taskId / prompt / create Run
         ▼
-Spring AI ChatClient + automatic Tool Calling
+SpringAiLlmClient（ChatClient；ToolCallingAdvisor disabled）
         ▼
-OpsAiTools (@Tool Facade)
+AgentExecutionEngine（Java 控制循环）
+        ▼
+OpsAiTools（公开工具 Schema / 参数 allowlist）
         ▼
 ToolExecutor
         │ ToolRegistry lookup
@@ -158,7 +160,7 @@ Run / Step / Message / Event persistence
 AgentResponse
 ~~~
 
-当前 Spring AI 自动 Tool Calling 模式由框架管理内部循环。应用层可以记录 LLM 阶段和 ToolExecutor 入口/出口，但不能保证完整获取 Provider 原始每轮消息、Tool Call ID 和所有中间 assistant/tool message。
+当前使用 Spring AI ChatClient 单轮调用，并逐请求禁用 ToolCallingAdvisor 自动执行。AgentExecutionEngine 自主驱动 LLM ↔ Tool 循环，持久化 Assistant Tool Call、Tool Result、Tool Call ID、模型信息和 Token Usage。
 
 ### 4.2 Runtime 2.0 目标可控执行链路
 
@@ -246,6 +248,7 @@ ToolCall
 ```text
 com.example.aiops
 ├── agent          # AgentExecutor、AgentRequest、AgentResponse
+│   └── runtime    # AgentExecutionEngine、LlmClient、消息协议和模型适配器
 ├── config         # HTTP、LLM 校验、配置属性
 ├── context        # ToolExecutionContext、OpsCallerContextProvider
 ├── controller     # OpsAgentController、ToolCatalogController、异常处理
@@ -260,7 +263,7 @@ com.example.aiops
 ### 6.2 当前基线的已知限制
 
 - AgentExecutor 直接通过 Spring AI ChatClient 执行同步调用，自动 Tool Calling 循环由 Spring AI 管理。
-- AgentMessage 当前仅记录用户输入和最终回答，没有完整的 Assistant Tool Call / Tool Result 协议轨迹。
+- Iteration 2 已持久化 Assistant Tool Call / Tool Result、Tool Call ID、模型元信息和 Token Usage；Provider 特有的多模态/Reasoning opaque payload 尚未纳入通用持久化协议。
 - Run 持久化用于任务追踪和查询，不等同于可恢复的持久化执行引擎。
 - LocalOpsCallerContextProvider 仅在非 production Profile 下启用；生产身份上下文应由认证体系提供，部署前必须验证对应 Provider 配置。
 - Tool Step 持久化使用参数/结果摘要；仍需审查应用日志中的工具参数，避免敏感参数被原样记录。
@@ -293,7 +296,7 @@ RAG 结果也属于不可信数据，必须进行租户/ACL 过滤，不能覆�
 | 迭代 | 主题 | 主要交付 | 状态 |
 |---|---|---|---|
 | Iteration 1 | 任务持久化与查询 | Run/Step/Message/Event、事务边界、任务详情 API、MySQL 测试 | **已实现** |
-| Iteration 2 | 可控执行引擎 | User-Controlled Tool Calling、消息协议、Tool Call ID、预算和循环控制 | 规划中 |
+| Iteration 2 | 可控执行引擎 | User-Controlled Tool Calling、消息协议、Tool Call ID、预算和循环控制 | 已实现 |
 | Iteration 3 | 生命周期与恢复 | 状态机、Cancel/Retry/Timeout、恢复、幂等和并发控制 | 规划中 |
 | Iteration 4 | 分布式执行 | MQ、Worker、Lease、fencing token、Redis 协调 | 规划中 |
 | Iteration 5 | 安全治理与审批 | 风险策略、审批工作流、审计、生产写操作保护 | 规划中 |
@@ -310,13 +313,13 @@ RAG 结果也属于不可信数据，必须进行租户/ACL 过滤，不能覆�
 
 详细设计：[Iteration 1 — 任务持久化](./iterations/ITERATION-1-PERSISTENCE.md)
 
-### Iteration 2 — 可控执行引擎（规划中）
+### Iteration 2 — 可控执行引擎（已实现）
 
-- LlmClient 抽象和 Spring AI 适配器。
-- 自动 Tool Calling 迁移为 User-Controlled Tool Calling。
-- 统一 LlmRequest/Response、ToolCall、ToolResult、AgentMessage。
-- Runtime 控制循环、最大步数、Token/时间预算和工具调用上限。
-- 完整记录 Assistant Message、Tool Call ID、Tool Result 和 LLM usage。
+- LlmClient / SpringAiLlmClient 适配器，逐请求禁用 ToolCallingAdvisor 自动执行。
+- AgentExecutionEngine 自主控制 LLM ↔ Tool 循环，Tool Call 串行执行。
+- AgentMessage、ToolCall、LlmRequest/Response 消息协议。
+- 最大 LLM 轮次、工具数、Token、消息数、参数/结果字节数和总截止时间预算。
+- 持久化 Assistant Tool Call、Tool Result、Tool Call ID、模型信息和 Token Usage。
 
 详细设计：[Iteration 2 — 可控执行引擎](./iterations/ITERATION-2-CONTROLLED-EXECUTION.md)
 

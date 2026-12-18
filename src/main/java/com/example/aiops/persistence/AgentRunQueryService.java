@@ -56,7 +56,7 @@ public class AgentRunQueryService {
 
         RunRow run = runs.getFirst();
         BoundedResult<AgentRunStepResponse> steps = queryBounded("""
-                SELECT step_id, step_no, step_type, name, status, input_json, output_json,
+                SELECT step_id, step_no, step_type, name, tool_call_id, status, input_json, output_json,
                        error_code, error_message, started_at, completed_at, duration_ms
                   FROM agent_step
                  WHERE run_id = ?
@@ -65,7 +65,9 @@ public class AgentRunQueryService {
                 """, this::mapStep, runId, MAX_STEPS);
 
         BoundedResult<AgentRunMessageResponse> messages = queryBounded("""
-                SELECT message_id, message_no, step_id, role, content, token_count, created_at
+                SELECT message_id, message_no, step_id, role, content, token_count, created_at,
+                       tool_call_id, tool_name, tool_calls_json, metadata_json, provider, model,
+                       finish_reason, prompt_tokens, completion_tokens
                   FROM agent_message
                  WHERE run_id = ?
                  ORDER BY message_no ASC
@@ -128,7 +130,7 @@ public class AgentRunQueryService {
         Long durationMs = rs.wasNull() ? null : duration;
         return new AgentRunStepResponse(
                 rs.getString("step_id"), rs.getInt("step_no"), rs.getString("step_type"),
-                rs.getString("name"), rs.getString("status"),
+                rs.getString("name"), rs.getString("tool_call_id"), rs.getString("status"),
                 readJson(rs.getString("input_json")), readJson(rs.getString("output_json")),
                 rs.getString("error_code"), rs.getString("error_message"),
                 instant(rs, "started_at"), instant(rs, "completed_at"), durationMs);
@@ -140,7 +142,10 @@ public class AgentRunQueryService {
         return new AgentRunMessageResponse(
                 rs.getString("message_id"), rs.getInt("message_no"), rs.getString("step_id"),
                 rs.getString("role"), rs.getString("content"), tokenCount,
-                instant(rs, "created_at"));
+                instant(rs, "created_at"), rs.getString("tool_call_id"), rs.getString("tool_name"),
+                readJson(rs.getString("tool_calls_json")), readJson(rs.getString("metadata_json")),
+                rs.getString("provider"), rs.getString("model"), rs.getString("finish_reason"),
+                nullableInt(rs, "prompt_tokens"), nullableInt(rs, "completion_tokens"));
     }
 
     private AgentRunEventResponse mapEvent(ResultSet rs, int rowNum) throws SQLException {
@@ -158,6 +163,11 @@ public class AgentRunQueryService {
         } catch (JacksonException ex) {
             throw new IllegalStateException("Stored Agent JSON payload is invalid", ex);
         }
+    }
+
+    private Integer nullableInt(ResultSet rs, String column) throws SQLException {
+        int value = rs.getInt(column);
+        return rs.wasNull() ? null : value;
     }
 
     private Instant instant(ResultSet rs, String column) throws SQLException {
