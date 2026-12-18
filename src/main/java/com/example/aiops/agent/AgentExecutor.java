@@ -75,6 +75,7 @@ public class AgentExecutor {
                 return response;
             } catch (RuntimeException ex) {
                 if (retry >= Math.min(2, Math.max(0, properties.getMaxAutomaticRetries())) || !isTransientFailure(ex)) {
+                    if (parentRunId != null) lifecycleService.completeRetryWait(parentRunId);
                     if (retry > 0 && idempotencyKey != null && !idempotencyKey.isBlank()) {
                         persistenceService.updateIdempotentRun(caller.tenantId(), caller.userId(),
                                 idempotencyKey, runId);
@@ -92,7 +93,6 @@ public class AgentExecutor {
                     Thread.currentThread().interrupt();
                     throw new IllegalStateException("Interrupted during Agent retry backoff", interrupted);
                 }
-                lifecycleService.completeRetryWait(runId);
                 parentRunId = runId;
             }
         }
