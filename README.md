@@ -295,4 +295,4 @@ Run 列表只返回当前调用者的任务，size 最大 100。Cancel 是协作
 
 ## 11. 重要说明
 
-本代码是可扩展的工程起点，不是生产就绪的自动运维系统。它实现了只读工具、执行前权限检查、工具超时、Java 控制的 Tool Calling 循环，以及 Iteration 1/2 的 MySQL 任务/步骤/消息/事件/Tool Call 协议持久化；尚未实现审批执行、RAG、分布式限流、OAuth2 登录、任务恢复和生产级审计治理。请先在测试环境接入真实的 Prometheus、Elasticsearch 和 Kubernetes，再考虑扩展写操作。
+本代码是可扩展的工程起点，不是生产就绪的自动运维系统。它实现了只读工具、执行前权限检查、工具超时、Java 控制的 Tool Calling 循环，以及 Iteration 1/2 的 MySQL 任务/步骤/消息/事件/Tool Call 协议持久化；尚未实现审批执行、RAG、分布式 Worker/Lease、分布式限流、OAuth2 登录和生产级审计治理。当前 Crash Recovery 仅适用于单实例启动时的保守失败收敛，不支持多实例自动恢复或 Step 级断点重放。请先在测试环境接入真实的 Prometheus、Elasticsearch 和 Kubernetes，再考虑扩展写操作。
