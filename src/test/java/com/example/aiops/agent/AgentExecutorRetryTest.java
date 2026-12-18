@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import com.example.aiops.agent.runtime.AgentExecutionEngine;
+import com.example.aiops.agent.runtime.LlmInvocationException;
 import com.example.aiops.config.properties.AgentProperties;
 import com.example.aiops.context.OpsCallerContextProvider;
 import com.example.aiops.context.ToolExecutionContext;
@@ -27,7 +28,7 @@ class AgentExecutorRetryTest {
                 Set.of("OPS_METRICS_READ"), Set.of("default"), Set.of("gateway"), 30, "task");
         when(callerProvider.current()).thenReturn(caller);
         when(engine.execute(anyString(), any(), anyString(), anyString(), any()))
-                .thenThrow(new IllegalStateException("LLM request failed", new SocketTimeoutException()))
+                .thenThrow(new LlmInvocationException("LLM request failed", new SocketTimeoutException()))
                 .thenReturn("Recovered answer");
         AgentProperties properties = new AgentProperties();
         properties.setRetryInitialDelayMillis(1);
