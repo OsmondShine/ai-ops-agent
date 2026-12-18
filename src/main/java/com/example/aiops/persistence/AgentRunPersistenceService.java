@@ -44,6 +44,40 @@ public class AgentRunPersistenceService {
     }
 
 
+    /**
+     * Atomically reserves a caller-scoped idempotency key, creates the Run and persists its deadline.
+     */
+    @Transactional
+    public RunSubmission createRunIdempotent(String runId, ToolExecutionContext context,
+            String taskDescription, Object request, String idempotencyKey, String requestHash, Instant deadline) {
+        if (idempotencyKey == null || idempotencyKey.isBlank() || idempotencyKey.length() > 128) {
+            throw new IllegalArgumentException("Idempotency-Key must contain 1-128 characters");
+        }
+        jdbcTemplate.update("""
+                INSERT INTO agent_request_idempotency
+                    (tenant_id, user_id, idempotency_key, request_hash, run_id)
+                VALUES (?, ?, ?, ?, ?)
+                ON DUPLICATE KEY UPDATE idempotency_key=VALUES(idempotency_key)
+                """, context.tenantId(), context.userId(), idempotencyKey, requestHash, runId);
+        List<RunSubmission> rows = jdbcTemplate.query("""
+                SELECT run_id, request_hash FROM agent_request_idempotency
+                 WHERE tenant_id=? AND user_id=? AND idempotency_key=?
+                """, (rs, n) -> new RunSubmission(rs.getString("run_id"),
+                        requestHash.equals(rs.getString("request_hash"))),
+                context.tenantId(), context.userId(), idempotencyKey);
+        if (rows.isEmpty()) throw new IllegalStateException("Idempotency reservation failed");
+        RunSubmission existing = rows.getFirst();
+        if (!existing.sameRequest()) {
+            throw new AgentRunConflictException("Idempotency-Key was already used with a different request");
+        }
+        if (!existing.runId().equals(runId)) return existing;
+        createRun(runId, context, taskDescription, request);
+        setRunDeadline(runId, deadline);
+        return existing;
+    }
+
+    public record RunSubmission(String runId, boolean sameRequest) {}
+
     @Transactional
     public void updateIdempotentRun(String tenantId, String userId, String idempotencyKey, String runId) {
         int changed = jdbcTemplate.update("""
