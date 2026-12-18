@@ -73,7 +73,8 @@ public class OpsAgentController {
     /** Asynchronous distributed submission; the Run and Outbox row commit atomically. */
     @PostMapping(value = "/diagnose/async", consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<Map<String, Object>> diagnoseAsync(@Valid @RequestBody AgentRequest request) {
+    public ResponseEntity<Map<String, Object>> diagnoseAsync(@Valid @RequestBody AgentRequest request,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
         ToolExecutionContext caller = contextProvider.current();
         caller.requireService(request.serviceName());
         int lookback = request.lookbackMinutes() == null
@@ -82,8 +83,9 @@ public class OpsAgentController {
             throw new IllegalArgumentException("lookbackMinutes out of allowed range");
         }
         ToolExecutionContext executionContext = caller.withMaxLookbackMinutes(lookback);
-        String runId = submitService.submit(executionContext, request.serviceName(), request.question(),
-                lookback, Instant.now().plusSeconds(properties.getMaxExecutionSeconds()));
+        AgentRunSubmitService.Submission submission = submitService.submit(executionContext, request.serviceName(),
+                request.question(), lookback, Instant.now().plusSeconds(properties.getMaxExecutionSeconds()), idempotencyKey);
+        String runId = submission.runId();
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(Map.of(
                 "taskId", runId, "status", "QUEUED",
                 "statusUrl", "/api/ops/agent/" + runId,
