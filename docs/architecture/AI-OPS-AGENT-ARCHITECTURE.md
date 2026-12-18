@@ -182,7 +182,7 @@ AgentExecutor
        loop to next LLM request
 ~~~
 
-AgentExecutionEngine 当前掌握同步循环控制权，检查最大迭代次数、工具调用数、总耗时、Token 预算和消息/参数/结果大小。取消与审批仍属于后续迭代。
+AgentExecutionEngine 当前掌握同步循环控制权，检查最大迭代次数、工具调用数、总耗时、Token 预算和消息/参数/结果大小。Iteration 3 已加入协作式取消、Deadline 检查和 Run 终态提交竞争保护；审批仍属于后续迭代。
 
 ## 5. 核心领域对象与状态
 
@@ -191,7 +191,7 @@ AgentExecutionEngine 当前掌握同步循环控制权，检查最大迭代次�
 - **AgentMessage**：对话协议消息；目标上需支持 SYSTEM/USER/ASSISTANT/TOOL、Tool Call ID 和元数据。
 - **AgentEvent**：不可变生命周期事件，用于审计、视图重建和异步通知。
 
-当前 Iteration 1 表：agent_run、agent_step、agent_message、agent_event。当前 Message 记录范围有限；Iteration 2 再扩展完整 Tool Calling 协议轨迹。
+当前数据库表：agent_run、agent_step、agent_message、agent_event，以及 V4 的 agent_request_idempotency。Iteration 2 已扩展 Assistant Tool Call、Tool Result、Tool Call ID 和 Token Usage 协议轨迹。
 
 目标状态集合：
 ~~~text
@@ -204,7 +204,7 @@ PENDING → QUEUED → RUNNING
                       └── TIMED_OUT
 ~~~
 
-状态迁移必须由 Java 状态机校验。当前 Iteration 1 主要使用 RUNNING、SUCCEEDED、FAILED，其余为后续能力。
+状态迁移必须由 Java 状态机校验。当前同步执行主要使用 RUNNING、RETRY_WAIT 和终态；Cancel/Timeout/Retry/Recovery 已由 Iteration 3 生命周期服务控制。
 
 持久化原则：
 - 状态更新和对应 Event 在同一事务内提交。
@@ -299,7 +299,7 @@ RAG 结果也属于不可信数据，必须进行租户/ACL 过滤，不能覆�
 |---|---|---|---|
 | Iteration 1 | 任务持久化与查询 | Run/Step/Message/Event、事务边界、任务详情 API、MySQL 测试 | **已实现** |
 | Iteration 2 | 可控执行引擎 | User-Controlled Tool Calling、消息协议、Tool Call ID、预算和循环控制 | 已实现 |
-| Iteration 3 | 生命周期与恢复 | 状态机、Cancel/Retry/Timeout、保守恢复、Attempt 链 | 基础能力已实现，自动重试/退避待补齐 |
+| Iteration 3 | 生命周期与恢复 | 状态机、Cancel/Retry/Timeout、保守恢复、Attempt 链、幂等和分页 | 基础能力已实现（同步单实例） |
 | Iteration 4 | 分布式执行 | MQ、Worker、Lease、fencing token、Redis 协调 | 规划中 |
 | Iteration 5 | 安全治理与审批 | 风险策略、审批工作流、审计、生产写操作保护 | 规划中 |
 | Iteration 6 | 企业级 RAG | 知识入库、向量/混合检索、ACL、重排和引用 | 规划中 |
