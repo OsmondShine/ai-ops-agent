@@ -61,6 +61,9 @@ ops:
     max-messages: 64
     max-tool-call-arguments-bytes: 16384
     max-tool-result-bytes: 32768
+    max-automatic-retries: 2
+    retry-initial-delay-millis: 500
+    retry-max-delay-millis: 4000
   prometheus:
     base-url: ${PROMETHEUS_URL:http://localhost:9090}
     service-label: ${PROMETHEUS_SERVICE_LABEL:application}
