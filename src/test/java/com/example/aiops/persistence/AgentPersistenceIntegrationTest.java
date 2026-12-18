@@ -329,13 +329,13 @@ class AgentPersistenceIntegrationTest {
         var first = persistenceService.createRunIdempotent(firstId, caller, "Check latency",
                 request, key, "a".repeat(64), Instant.now().plusSeconds(60));
         var duplicate = persistenceService.createRunIdempotent(duplicateId, caller, "Check latency",
-                request, key, "a".repeat(64));
+                request, key, "a".repeat(64), Instant.now().plusSeconds(60));
 
         assertThat(first.runId()).isEqualTo(firstId);
         assertThat(duplicate.runId()).isEqualTo(firstId);
         assertThatThrownBy(() -> persistenceService.createRunIdempotent(
                 UUID.randomUUID().toString(), caller, "Different question",
-                Map.of("serviceName", "gateway"), key, "b".repeat(64)))
+                Map.of("serviceName", "gateway"), key, "b".repeat(64), Instant.now().plusSeconds(60)))
                 .isInstanceOf(AgentRunConflictException.class)
                 .hasMessageContaining("different request");
 
