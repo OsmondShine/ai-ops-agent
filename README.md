@@ -268,7 +268,7 @@ roleRef:
 
 当前 Iteration 1 已增加 MySQL 任务持久化和任务详情查询 API：`agent_run` 保存任务状态与最终结果，`agent_step` 保存可观测的 LLM/Tool 阶段，`agent_message` 保存用户问题和最终回答，`agent_event` 保存生命周期事件。状态更新与对应事件在同一数据库事务内提交，外部 LLM/工具调用不放在数据库事务中。
 
-Iteration 2 已将 Tool Calling 迁移为 Java 控制循环：Spring AI ChatClient 每轮只请求模型，逐请求禁用 ToolCallingAdvisor 自动执行；AgentExecutionEngine 负责校验、预算、ToolExecutor 调用和下一轮消息。MySQL V2 migration 增加 Tool Call ID、Assistant Tool Calls、Tool Result、模型元信息和 Token Usage 字段。Iteration 3 已增加协作式取消、Deadline、手动/有界自动 Retry、请求幂等、分页查询和保守启动恢复；当前仍为同步单实例模型，不支持 Worker Lease/fencing token 和多实例恢复。
+Iteration 2 已将 Tool Calling 迁移为 Java 控制循环：Spring AI ChatClient 每轮只请求模型，逐请求禁用 ToolCallingAdvisor 自动执行；AgentExecutionEngine 负责校验、预算、ToolExecutor 调用和下一轮消息。MySQL V2 migration 增加 Tool Call ID、Assistant Tool Calls、Tool Result、模型元信息和 Token Usage 字段。Iteration 3 已增加协作式取消、Deadline、手动/有界自动 Retry、请求幂等、分页查询和保守启动恢复。Iteration 4 在独立分支实现了异步 Outbox + RabbitMQ + Worker + Redis Lease + MySQL fencing token + 租约恢复；需配置 Redis/RabbitMQ 并显式开启分布式模式。
 
 ## 10. Iteration 3 生命周期 API
 
@@ -295,4 +295,4 @@ Run 列表只返回当前调用者的任务，size 最大 100。Cancel 是协作
 
 ## 11. 重要说明
 
-本代码是可扩展的工程起点，不是生产就绪的自动运维系统。它实现了只读工具、执行前权限检查、工具超时、Java 控制的 Tool Calling 循环，以及 Iteration 1/2 的 MySQL 任务/步骤/消息/事件/Tool Call 协议持久化；尚未实现审批执行、RAG、分布式 Worker/Lease、分布式限流、OAuth2 登录和生产级审计治理。当前 Crash Recovery 仅适用于单实例启动时的保守失败收敛，不支持多实例自动恢复或 Step 级断点重放。请先在测试环境接入真实的 Prometheus、Elasticsearch 和 Kubernetes，再考虑扩展写操作。
+本代码是可扩展的工程起点，不是生产就绪的自动运维系统。它实现了只读工具、执行前权限检查、工具超时、Java 控制的 Tool Calling 循环，以及 Iteration 1/2 的 MySQL 任务/步骤/消息/事件/Tool Call 协议持久化；尚未实现审批执行、RAG、分布式限流、OAuth2 登录和生产级审计治理。Iteration 4 分布式执行目前属于核心链路实现阶段，仍需真实基础设施故障注入测试和生产化治理；不支持 Step 级断点续跑。请先在测试环境接入真实的 Prometheus、Elasticsearch 和 Kubernetes，再考虑扩展写操作。
