@@ -1,6 +1,7 @@
 package com.example.aiops.persistence;
 
 import com.example.aiops.context.ToolExecutionContext;
+import com.example.aiops.distributed.WorkerLeaseContext;
 import java.util.Map;
 import java.time.Instant;
 import java.sql.Timestamp;
@@ -111,6 +112,7 @@ public class AgentRunPersistenceService {
 
     @Transactional
     public StepRef startStep(String runId, String stepType, String name, Object input, String toolCallId) {
+        assertWorkerFence(runId);
         List<RunStepCounter> counters = jdbcTemplate.query("""
                 SELECT status, next_step_no FROM agent_run WHERE run_id=? FOR UPDATE
                 """, (rs, n) -> new RunStepCounter(rs.getString("status"), rs.getInt("next_step_no")), runId);
@@ -141,6 +143,7 @@ public class AgentRunPersistenceService {
 
     @Transactional
     public void completeStep(StepRef step, Object output) {
+        assertWorkerFence(step.runId());
         int updated = jdbcTemplate.update("""
                 UPDATE agent_step
                    SET status = 'SUCCEEDED',
@@ -158,6 +161,7 @@ public class AgentRunPersistenceService {
 
     @Transactional
     public void failStep(StepRef step, String errorCode, String safeMessage) {
+        assertWorkerFence(step.runId());
         int updated = jdbcTemplate.update("""
                 UPDATE agent_step
                    SET status = 'FAILED', error_code = ?, error_message = ?,
@@ -173,6 +177,7 @@ public class AgentRunPersistenceService {
 
     @Transactional(noRollbackFor = {RunCancelledException.class, RunTimedOutException.class})
     public void completeRun(String runId, String answer) {
+        assertWorkerFence(runId);
         List<RunLifecycleRow> rows = jdbcTemplate.query("""
                 SELECT status, deadline_at FROM agent_run WHERE run_id=? FOR UPDATE
                 """, (rs, n) -> new RunLifecycleRow(rs.getString("status"),
@@ -216,6 +221,7 @@ public class AgentRunPersistenceService {
 
     @Transactional
     public void failRun(String runId, String errorCode, String safeMessage) {
+        assertWorkerFence(runId);
         List<RunLifecycleRow> rows = jdbcTemplate.query("""
                 SELECT status, deadline_at FROM agent_run WHERE run_id=? FOR UPDATE
                 """, (rs, n) -> new RunLifecycleRow(rs.getString("status"),
@@ -262,6 +268,7 @@ public class AgentRunPersistenceService {
                                        String provider, String model, String finishReason,
                                        Integer promptTokens, Integer completionTokens,
                                        int totalTokens, boolean tokenUsageEstimated) {
+        assertWorkerFence(runId);
         Map<String, Object> metadata = new java.util.LinkedHashMap<>();
         metadata.put("tokenUsageEstimated", tokenUsageEstimated);
         metadata.put("iterationProtocol", "user-controlled");
@@ -280,6 +287,7 @@ public class AgentRunPersistenceService {
 
     @Transactional
     public void appendToolMessage(String runId, String toolCallId, String toolName, String content) {
+        assertWorkerFence(runId);
         appendMessage(runId, null, "TOOL", content, toolCallId, toolName,
                 List.of(), Map.of("sanitized", true), null, null, null, null, null);
         appendEvent(runId, "TOOL_RESULT_RECORDED",
@@ -318,6 +326,20 @@ public class AgentRunPersistenceService {
                 INSERT INTO agent_event (run_id, event_type, event_payload)
                 VALUES (?, ?, CAST(? AS JSON))
                 """, runId, eventType, toJson(payload));
+    }
+
+
+    private void assertWorkerFence(String runId) {
+        WorkerLeaseContext.Lease lease = WorkerLeaseContext.current();
+        if (lease == null || !lease.runId().equals(runId)) return;
+        Integer owned = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM agent_run
+                 WHERE run_id=? AND status='RUNNING' AND lease_owner=? AND fencing_token=?
+                   AND lease_until>CURRENT_TIMESTAMP(6)
+                """, Integer.class, runId, lease.owner(), lease.fencingToken());
+        if (owned == null || owned != 1) {
+            throw new AgentRunConflictException("Stale Worker fencing token rejected for Run " + runId);
+        }
     }
 
     private String toJson(Object value) {
