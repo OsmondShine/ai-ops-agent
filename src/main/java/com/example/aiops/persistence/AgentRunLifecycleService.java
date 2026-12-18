@@ -81,6 +81,7 @@ public class AgentRunLifecycleService {
                 (rs, n) -> rs.getString(1), runId);
         if (states.isEmpty()) throw new AgentRunNotFoundException(runId);
         AgentRunStatus current = AgentRunStatus.valueOf(states.getFirst());
+        if (current == AgentRunStatus.CANCELLED) throw new RunCancelledException(runId);
         current.requireTransitionTo(AgentRunStatus.RETRY_WAIT);
         int changed = jdbc.update("""
                 UPDATE agent_run SET status='RETRY_WAIT',
