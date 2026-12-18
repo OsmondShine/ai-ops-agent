@@ -279,6 +279,8 @@ public class AgentRunPersistenceService {
         }
     }
 
-    private record RunLifecycleRow(String status, Instant deadlineAt) {}\n\n    public record StepRef(String stepId, String runId, int stepNo) {
+    private record RunLifecycleRow(String status, Instant deadlineAt) {}
+
+    public record StepRef(String stepId, String runId, int stepNo) {
     }
 }
