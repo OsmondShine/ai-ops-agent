@@ -36,7 +36,7 @@ public class AgentRunSubmitService {
             List<Submission> existing=jdbc.query("""
                     SELECT run_id,request_hash FROM agent_request_idempotency
                      WHERE tenant_id=? AND user_id=? AND idempotency_key=? FOR UPDATE
-                    """,(rs,n)->new Submission(rs.getString("run_id"),fingerprint.equals(rs.getString("request_hash"))),
+                    """,(rs,n)->new Submission(rs.getString("run_id"),fingerprint.equals(rs.getString("request_hash")),false),
                     context.tenantId(),context.userId(),idempotencyKey);
             if(existing.isEmpty())throw new IllegalStateException("Idempotency reservation failed");
             if(!existing.getFirst().sameRequest())throw new com.example.aiops.persistence.AgentRunConflictException(
