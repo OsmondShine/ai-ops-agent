@@ -2,7 +2,7 @@
 
 > 文档类型：架构主入口 / AI-readable Architecture Source of Truth  
 > 仓库：[OsmondShine/ai-ops-agent](https://github.com/OsmondShine/ai-ops-agent)  
-> 当前基线：feature/iteration-3-lifecycle-recovery  
+> 当前基线：feature/iteration-4-distributed-workers  
 > 技术基线：Java 21、Spring Boot 4.2.x、Spring AI 2.1.x、MySQL 8、Maven
 
 ## 0. AI 阅读与维护约定
@@ -43,7 +43,7 @@ AI Ops Agent 是基于 Java/Spring AI 的企业级智能运维诊断系统。用
 - 已迁移为 Java Runtime 自主控制 Tool Calling 循环，Spring AI ChatClient 仅负责单轮模型请求和工具 Schema 适配。
 - Iteration 1 已接入 MySQL Run/Step/Message/Event 持久化和任务详情查询。
 - Iteration 3 已实现状态机、协作式取消、持久化 Run Deadline、手动/有界自动 Retry、RETRY_WAIT 退避、Attempt 链、请求幂等、Run 列表分页和启动保守恢复（同步单实例模型）。
-- 分布式调度、完整 RAG 和审批工作流尚未形成完整实现。
+- Iteration 4 已在独立分支实现 Outbox、RabbitMQ、Worker、Redis Lease、MySQL fencing token、异步提交 API 和过期租约恢复；真实基础设施故障注入测试、DLQ、Worker drain、并发公平调度和异步 Retry 持久化仍待完成。
 
 ## 2. 核心架构原则
 
@@ -120,6 +120,20 @@ Cross-cutting: Security · Approval · Observability · Resilience
 | Observability | Trace、Metric、Log、审计 | Micrometer、OpenTelemetry、AuditService |
 
 当前代码不一定已有上述全部目标类；按职责渐进演进，不要为匹配命名而无价值重构。
+
+## 3.1 Iteration 4 分布式执行链路（已实现核心代码）
+
+```text
+API -> MySQL transaction(Run QUEUED + Event + Outbox)
+    -> Outbox Publisher -> RabbitMQ durable queue
+    -> Worker -> Redis Lease -> MySQL lease + fencing token
+    -> AgentExecutionEngine -> fenced MySQL writes
+    -> terminal Run state
+
+Lease Recovery -> expired RUNNING -> QUEUED + Outbox redrive
+```
+
+MySQL 是状态事实来源；RabbitMQ 是至少一次消息分发；Redis 只做短期竞争协调；MySQL fencing token 阻止旧 Worker 迟到写入。详细实现与待完成项见 [Iteration 4](iterations/ITERATION-4-DISTRIBUTED-WORKERS.md)。
 
 ## 4. 核心执行链路
 
