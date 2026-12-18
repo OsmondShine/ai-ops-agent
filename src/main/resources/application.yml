@@ -102,6 +102,7 @@ ops:
       retry-initial-delay-millis: ${AGENT_DISTRIBUTED_RETRY_INITIAL_MILLIS:1000}
       retry-max-delay-millis: ${AGENT_DISTRIBUTED_RETRY_MAX_MILLIS:30000}
       outbox-batch-size: ${AGENT_OUTBOX_BATCH_SIZE:50}
+      outbox-max-publish-attempts: ${AGENT_OUTBOX_MAX_PUBLISH_ATTEMPTS:20}
       default-tenant-concurrency: ${AGENT_TENANT_MAX_RUNNING:2}
       max-queued-per-tenant: ${AGENT_TENANT_MAX_QUEUED:100}
       max-queued-global: ${AGENT_GLOBAL_MAX_QUEUED:5000}
