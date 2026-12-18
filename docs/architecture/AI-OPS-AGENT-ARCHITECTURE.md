@@ -2,7 +2,7 @@
 
 > 文档类型：架构主入口 / AI-readable Architecture Source of Truth  
 > 仓库：[OsmondShine/ai-ops-agent](https://github.com/OsmondShine/ai-ops-agent)  
-> 当前基线：feature/iteration-1-persistence  
+> 当前基线：feature/iteration-3-lifecycle-recovery  
 > 技术基线：Java 21、Spring Boot 4.2.x、Spring AI 2.1.x、MySQL 8、Maven
 
 ## 0. AI 阅读与维护约定
@@ -42,7 +42,7 @@ AI Ops Agent 是基于 Java/Spring AI 的企业级智能运维诊断系统。用
 - 不允许 Shell、任意 SQL、任意 PromQL、Kubernetes 写操作或任意远程命令。
 - 已迁移为 Java Runtime 自主控制 Tool Calling 循环，Spring AI ChatClient 仅负责单轮模型请求和工具 Schema 适配。
 - Iteration 1 已接入 MySQL Run/Step/Message/Event 持久化和任务详情查询。
-- Iteration 3 已实现协作式取消、Run Deadline、人工重试新 Attempt、启动时保守恢复；自动重试/退避和分页列表尚未实现。
+- Iteration 3 已实现状态机、协作式取消、持久化 Run Deadline、手动/有界自动 Retry、RETRY_WAIT 退避、Attempt 链、请求幂等、Run 列表分页和启动保守恢复（同步单实例模型）。
 - 分布式调度、完整 RAG 和审批工作流尚未形成完整实现。
 
 ## 2. 核心架构原则
@@ -327,10 +327,11 @@ RAG 结果也属于不可信数据，必须进行租户/ACL 过滤，不能覆�
 
 ### Iteration 3 — 生命周期与恢复（基础能力已实现）
 
-- Run 状态机、终态保护、Cancel/Timeout 检查点。
-- Owner-scoped Cancel API 与手动 Retry API；Retry 创建新 Run Attempt 并持久化父子关系。
-- 启动恢复将不确定的 RUNNING/CANCEL_REQUESTED Run 标记 FAILED，不盲目重放外部调用。
-- 自动重试/退避、列表分页、细粒度可重放 Step 仍待补齐。
+- Run 状态机、Cancel/Complete 竞争保护、持久化 Deadline 和协作式取消。
+- Owner-scoped 手动 Retry API 与有界自动重试；新 Run Attempt、根链次数限制、RETRY_WAIT 指数退避。
+- 可选 Idempotency-Key（tenant/user scope）、Run 列表分页与详情查询。
+- 启动恢复：RUNNING/RETRY_WAIT 保守失败；CANCEL_REQUESTED 收敛为 CANCELLED，不重放不确定外部调用。
+- 同步单实例边界；异步 Worker、Lease/fencing、Step 级恢复仍属于 Iteration 4 或后续。
 
 详细设计：[Iteration 3 — 生命周期与恢复](./iterations/ITERATION-3-LIFECYCLE-RECOVERY.md)
 
@@ -407,7 +408,7 @@ com.example.aiops
 
 ## 13. 当前基线与 AI 接续提示
 
-当前代码基线以当前目标分支为准：feature/iteration-3-lifecycle-recovery。Iteration 1/2 已实现；Iteration 3 生命周期基础能力已实现，需以 CI 和后续补齐项作为 DoD 依据。
+当前代码基线以当前目标分支为准：feature/iteration-3-lifecycle-recovery。Iteration 1/2 已实现；Iteration 3 生命周期与恢复基础能力已实现。最终 DoD 以最新分支 HEAD 的 Maven Verify 和集成测试结果为准。
 
 推荐 AI 接续提示：
 
