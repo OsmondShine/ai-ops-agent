@@ -17,7 +17,7 @@ public class DistributedRuntimeMetrics {
             capacityDeferred, leaseLost, fenced, cancelled, timedOut;
     private final AtomicInteger activeWorkers = new AtomicInteger();
     private final AtomicLong queued = new AtomicLong(), running = new AtomicLong(),
-            retryWaiting = new AtomicLong(), pendingOutbox = new AtomicLong();
+            retryWaiting = new AtomicLong(), pendingOutbox = new AtomicLong(), deadOutbox = new AtomicLong(), leaseRecoveries = new AtomicLong();
 
     public DistributedRuntimeMetrics(MeterRegistry registry, JdbcTemplate jdbc, WorkerDrainLifecycle drain) {
         this.jdbc = jdbc;
@@ -39,6 +39,8 @@ public class DistributedRuntimeMetrics {
         registry.gauge("aiops.runs.running", running);
         registry.gauge("aiops.runs.retry.waiting", retryWaiting);
         registry.gauge("aiops.outbox.pending", pendingOutbox);
+        registry.gauge("aiops.outbox.dead", deadOutbox);
+        registry.gauge("aiops.worker.lease.recoveries", leaseRecoveries);
     }
 
     public void outboxPublished() { outboxPublished.increment(); }
@@ -63,6 +65,10 @@ public class DistributedRuntimeMetrics {
             retryWaiting.set(count("RETRY_WAIT"));
             pendingOutbox.set(jdbc.queryForObject(
                     "SELECT COUNT(*) FROM agent_outbox WHERE status='PENDING'", Long.class));
+            deadOutbox.set(jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM agent_outbox_dead_letter", Long.class));
+            leaseRecoveries.set(jdbc.queryForObject(
+                    "SELECT COALESCE(SUM(recovery_count),0) FROM agent_run", Long.class));
         } catch (RuntimeException ignored) {
             // Metrics must never become a dependency of task execution.
         }
