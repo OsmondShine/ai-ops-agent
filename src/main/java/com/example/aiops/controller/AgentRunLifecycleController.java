@@ -9,12 +9,14 @@ import com.example.aiops.persistence.AgentRunLifecycleService;
 import com.example.aiops.persistence.AgentRunQueryService;
 import com.example.aiops.persistence.AgentRunDetailResponse;
 import com.example.aiops.persistence.AgentRunConflictException;
+import com.example.aiops.persistence.AgentRunAlreadySubmittedException;
 import java.util.Map;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.PathVariable;
 import tools.jackson.databind.JsonNode;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -44,7 +46,8 @@ public class AgentRunLifecycleController {
                         : "Run is already in a terminal state.");
     }
     @PostMapping(value="/{taskId}/retry", produces=MediaType.APPLICATION_JSON_VALUE)
-    public AgentResponse retry(@PathVariable String taskId) {
+    public AgentResponse retry(@PathVariable String taskId,
+                               @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
         ToolExecutionContext caller = callerContext.current();
         AgentRunDetailResponse original = queryService.getRunDetail(
                 taskId, caller.tenantId(), caller.userId());
@@ -59,6 +62,6 @@ public class AgentRunLifecycleController {
                 ? request.get("lookbackMinutes").asInt() : null;
         AgentRequest retryRequest = new AgentRequest(
                 request.get("serviceName").asText(), request.get("question").asText(), lookback);
-        return agentExecutor.execute(retryRequest, taskId);
+        return agentExecutor.execute(retryRequest, taskId, idempotencyKey);
     }
 }
