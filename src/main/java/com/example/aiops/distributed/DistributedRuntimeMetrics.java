@@ -1,0 +1,65 @@
+package com.example.aiops.distributed;
+
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Counter;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+@Component
+@ConditionalOnProperty(prefix="ops.agent.distributed", name="enabled", havingValue="true")
+public class DistributedRuntimeMetrics {
+    private final JdbcTemplate jdbc;
+    private final Counter started, succeeded, failed, retries, duplicateDeliveries,
+            capacityDeferred, leaseLost, fenced;
+    private final AtomicInteger activeWorkers = new AtomicInteger();
+    private final AtomicLong queued = new AtomicLong(), running = new AtomicLong(),
+            retryWaiting = new AtomicLong(), pendingOutbox = new AtomicLong();
+
+    public DistributedRuntimeMetrics(MeterRegistry registry, JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+        started = registry.counter("aiops.worker.started");
+        succeeded = registry.counter("aiops.worker.succeeded");
+        failed = registry.counter("aiops.worker.failed");
+        retries = registry.counter("aiops.worker.retry.scheduled");
+        duplicateDeliveries = registry.counter("aiops.worker.duplicate.delivery");
+        capacityDeferred = registry.counter("aiops.worker.tenant.capacity.deferred");
+        leaseLost = registry.counter("aiops.worker.lease.lost");
+        fenced = registry.counter("aiops.worker.fencing.rejected");
+        registry.gauge("aiops.worker.active", activeWorkers);
+        registry.gauge("aiops.runs.queued", queued);
+        registry.gauge("aiops.runs.running", running);
+        registry.gauge("aiops.runs.retry.waiting", retryWaiting);
+        registry.gauge("aiops.outbox.pending", pendingOutbox);
+    }
+
+    public void workerStarted() { activeWorkers.incrementAndGet(); started.increment(); }
+    public void workerFinished() { activeWorkers.updateAndGet(v -> Math.max(0, v - 1)); }
+    public void workerSucceeded() { succeeded.increment(); }
+    public void workerFailed() { failed.increment(); }
+    public void retryScheduled() { retries.increment(); }
+    public void duplicateDelivery() { duplicateDeliveries.increment(); }
+    public void tenantCapacityDeferred() { capacityDeferred.increment(); }
+    public void leaseLost() { leaseLost.increment(); }
+    public void workerLeaseFenced() { fenced.increment(); }
+
+    @Scheduled(fixedDelayString="${ops.agent.distributed.metrics-refresh-millis:10000}")
+    public void refreshDatabaseGauges() {
+        try {
+            queued.set(count("QUEUED"));
+            running.set(count("RUNNING"));
+            retryWaiting.set(count("RETRY_WAIT"));
+            pendingOutbox.set(jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM agent_outbox WHERE status='PENDING'", Long.class));
+        } catch (RuntimeException ignored) {
+            // Metrics must never become a dependency of task execution.
+        }
+    }
+
+    private long count(String status) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM agent_run WHERE status=?", Long.class, status);
+    }
+}
