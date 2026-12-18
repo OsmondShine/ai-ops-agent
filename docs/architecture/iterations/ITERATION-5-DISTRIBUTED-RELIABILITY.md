@@ -22,7 +22,7 @@
 - 使用 MySQL 8 Window Function 按 tenant 分组计算 ROW_NUMBER()，批次内轮转租户；同时参考当前租户运行槽占用率，减少单租户独占发布批次。
 - RabbitMQ Publisher Confirm ACK 后才将 Outbox 更新为 PUBLISHED。
 - Publish 与更新 Outbox 不是同一分布式事务；进程在 Confirm 后、更新前崩溃可能重复发布，消费者仍必须幂等。
-- 失败按指数退避重新安排；达到 AGENT_OUTBOX_MAX_PUBLISH_ATTEMPTS（默认 20）后将原始消息写入 agent_outbox_dead_letter，Outbox 状态变为 DEAD，同时记录 OUTBOX_DEAD_LETTERED 事件。
+- 失败按指数退避重新安排；达到 AGENT_OUTBOX_MAX_PUBLISH_ATTEMPTS（默认 20）后将原始消息写入 agent_outbox_dead_letter，Outbox 状态变为 DEAD；仍处于 QUEUED 的 Run 收敛为 FAILED，并记录 OUTBOX_DEAD_LETTERED 事件。
 
 ### 2.2 RabbitMQ
 - 主队列 aiops.agent.run 使用 quorum queue。
@@ -116,6 +116,7 @@ Micrometer 低基数指标：
 | AGENT_DISTRIBUTED_RETRY_INITIAL_MILLIS | 1000 | Retry 初始退避 |
 | AGENT_DISTRIBUTED_RETRY_MAX_MILLIS | 30000 | Retry 最大退避 |
 | AGENT_RETRY_POLL_MILLIS | 1000 | Retry Scheduler 扫描周期 |
+| AGENT_MAX_WORKER_RECOVERIES | 5 | Worker 租约恢复上限 |
 | AGENT_OUTBOX_BATCH_SIZE | 50 | Outbox 发布批次 |
 | AGENT_OUTBOX_MAX_PUBLISH_ATTEMPTS | 20 | Outbox Dead Letter 阈值 |
 | AGENT_DRAIN_TIMEOUT | 5m | Spring 生命周期 Drain 等待 |
