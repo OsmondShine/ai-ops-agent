@@ -15,3 +15,17 @@ CREATE TABLE agent_tenant_runtime_limit (
     CONSTRAINT chk_agent_tenant_max_queued CHECK (max_queued > 0),
     CONSTRAINT chk_agent_tenant_running_count CHECK (running_count >= 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE agent_outbox_dead_letter (
+    dead_letter_id BIGINT NOT NULL AUTO_INCREMENT,
+    outbox_id CHAR(36) NOT NULL,
+    aggregate_id CHAR(36) NOT NULL,
+    event_type VARCHAR(64) NOT NULL,
+    payload JSON NOT NULL,
+    publish_attempts INT NOT NULL,
+    last_error VARCHAR(512) NULL,
+    dead_lettered_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (dead_letter_id),
+    UNIQUE KEY uk_agent_outbox_dead_letter_outbox (outbox_id),
+    KEY idx_agent_outbox_dead_letter_aggregate (aggregate_id,dead_lettered_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
