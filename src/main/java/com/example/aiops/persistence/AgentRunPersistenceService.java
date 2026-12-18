@@ -128,17 +128,42 @@ public class AgentRunPersistenceService {
         }
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = {RunCancelledException.class, RunTimedOutException.class})
     public void completeRun(String runId, String answer) {
+        List<RunLifecycleRow> rows = jdbcTemplate.query("""
+                SELECT status, deadline_at FROM agent_run WHERE run_id=? FOR UPDATE
+                """, (rs, n) -> new RunLifecycleRow(rs.getString("status"),
+                rs.getTimestamp("deadline_at") == null ? null : rs.getTimestamp("deadline_at").toInstant()), runId);
+        if (rows.isEmpty()) throw new IllegalStateException("Agent run not found: " + runId);
+        RunLifecycleRow row = rows.getFirst();
+        if ("CANCEL_REQUESTED".equals(row.status())) {
+            jdbcTemplate.update("""
+                    UPDATE agent_run SET status='CANCELLED', cancel_requested=1,
+                           completed_at=CURRENT_TIMESTAMP(6), version=version+1
+                     WHERE run_id=? AND status='CANCEL_REQUESTED'
+                    """, runId);
+            appendEvent(runId, "RUN_CANCELLED", Map.of("reason", "cancel_requested_before_completion"));
+            throw new RunCancelledException(runId);
+        }
+        if (!"RUNNING".equals(row.status())) {
+            throw new AgentRunConflictException("Run cannot complete from state " + row.status());
+        }
+        if (row.deadlineAt() != null && !Instant.now().isBefore(row.deadlineAt())) {
+            jdbcTemplate.update("""
+                    UPDATE agent_run SET status='TIMED_OUT', completed_at=CURRENT_TIMESTAMP(6),
+                           error_code='RUN_DEADLINE_EXCEEDED', error_message='Run exceeded its deadline',
+                           version=version+1 WHERE run_id=? AND status='RUNNING'
+                    """, runId);
+            appendEvent(runId, "RUN_TIMED_OUT", Map.of("deadline", row.deadlineAt().toString()));
+            throw new RunTimedOutException(runId);
+        }
         int updated = jdbcTemplate.update("""
                 UPDATE agent_run
-                   SET status = 'SUCCEEDED', final_answer = ?, completed_at = CURRENT_TIMESTAMP(6),
-                       version = version + 1
-                 WHERE run_id = ? AND status = 'RUNNING'
+                   SET status='SUCCEEDED', final_answer=?, completed_at=CURRENT_TIMESTAMP(6),
+                       version=version+1
+                 WHERE run_id=? AND status='RUNNING'
                 """, answer, runId);
-        if (updated != 1) {
-            throw new IllegalStateException("Agent run is not RUNNING: " + runId);
-        }
+        if (updated != 1) throw new AgentRunConflictException("Concurrent Run completion rejected");
         appendMessage(runId, null, "ASSISTANT", answer);
         appendEvent(runId, "RUN_SUCCEEDED", Map.of());
     }
