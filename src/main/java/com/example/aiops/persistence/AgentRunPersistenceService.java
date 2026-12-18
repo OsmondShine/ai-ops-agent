@@ -334,7 +334,7 @@ public class AgentRunPersistenceService {
         if (lease == null || !lease.runId().equals(runId)) return;
         Integer owned = jdbcTemplate.queryForObject("""
                 SELECT COUNT(*) FROM agent_run
-                 WHERE run_id=? AND status='RUNNING' AND lease_owner=? AND fencing_token=?
+                 WHERE run_id=? AND lease_owner=? AND fencing_token=?
                    AND lease_until>CURRENT_TIMESTAMP(6)
                 """, Integer.class, runId, lease.owner(), lease.fencingToken());
         if (owned == null || owned != 1) {
