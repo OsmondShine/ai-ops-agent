@@ -87,10 +87,11 @@ public class AgentRunWorker {
             if(lost.get()) log.error("Worker lease lost after execution; fencing checks must reject stale writes: runId={}",runId);
         } catch(Exception ex) {
             log.error("Distributed Agent run failed: runId={}, error={}",runId,ex.getClass().getSimpleName(),ex);
-            int failed=jdbc.update("""
+            int failed=lost.get() ? 0 : jdbc.update("""
                     UPDATE agent_run SET status='FAILED',error_code=?,error_message='Worker execution failed',
                            completed_at=CURRENT_TIMESTAMP(6),lease_owner=NULL,lease_until=NULL,version=version+1
                      WHERE run_id=? AND status='RUNNING' AND lease_owner=? AND fencing_token=?
+                       AND lease_until>CURRENT_TIMESTAMP(6)
                     """,ex.getClass().getSimpleName(),runId,owner,token);
             if(failed==1) {
                 jdbc.update("""
