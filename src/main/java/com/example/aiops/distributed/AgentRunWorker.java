@@ -12,11 +12,13 @@ import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
 @Component
+@ConditionalOnProperty(prefix="ops.agent.distributed", name="enabled", havingValue="true")
 public class AgentRunWorker {
     private static final Logger log=LoggerFactory.getLogger(AgentRunWorker.class);
     private static final Duration LEASE_TTL=Duration.ofSeconds(30);
@@ -51,7 +53,7 @@ public class AgentRunWorker {
         var heartbeatTask=heartbeat.scheduleAtFixedRate(()->{
             boolean redisOk=redisLease.renew(runId,owner,LEASE_TTL);
             boolean dbOk=leaseService.renew(runId,owner,token,LEASE_TTL);
-            if(!redisOk||!dbOk) lost.set(true);
+            if(!redisOk||!dbOk) { lost.set(true); redisLease.release(runId,owner); }
         },10,10,TimeUnit.SECONDS);
         WorkerLeaseContext.bind(runId,owner,token);
         try {
