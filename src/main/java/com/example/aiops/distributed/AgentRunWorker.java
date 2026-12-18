@@ -83,7 +83,7 @@ public class AgentRunWorker {
                     .withMaxLookbackMinutes(((Number)request.get("lookbackMinutes")).intValue());
             String prompt="诊断任务 ID："+runId+"\n服务名称："+request.get("serviceName")
                     +"\n环境："+context.environment()+"\n用户问题："+request.get("question");
-            engine.execute(runId,context,SYSTEM_PROMPT,prompt,p.startedAt());
+            engine.execute(runId,context,SYSTEM_PROMPT,prompt,p.startedAt(),p.deadline());
             if(lost.get()) log.error("Worker lease lost after execution; fencing checks must reject stale writes: runId={}",runId);
         } catch(Exception ex) {
             log.error("Distributed Agent run failed: runId={}, error={}",runId,ex.getClass().getSimpleName(),ex);
