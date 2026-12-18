@@ -173,13 +173,6 @@ public class AgentRunLifecycleService {
         return reservation.attemptNo();
     }
 
-    @Transactional
-    public int linkRetry(String originalRunId, String retryRunId, String tenantId, String userId) {
-        RetryReservation reservation = reserveRetryAttempt(originalRunId, tenantId, userId);
-        linkRetryMetadata(originalRunId, retryRunId, tenantId, userId, reservation);
-        return reservation.attemptNo();
-    }
-
     private RetryReservation reserveRetryAttempt(String originalRunId, String tenantId, String userId) {
         // The root is always the first locked row for every attempt in this chain.
         List<String> roots = jdbc.query("""
