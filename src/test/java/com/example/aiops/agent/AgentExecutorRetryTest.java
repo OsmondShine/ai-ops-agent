@@ -39,7 +39,7 @@ class AgentExecutorRetryTest {
         assertThat(response.answer()).isEqualTo("Recovered answer");
         verify(persistence, times(1)).failRun(anyString(), eq("IllegalStateException"), anyString());
         verify(lifecycle).scheduleRetryWait(anyString(), eq(1L));
-        verify(lifecycle).completeRetryWait(anyString());
+        verify(lifecycle, never()).completeRetryWait(anyString());
         verify(lifecycle).createRetryRun(anyString(), anyString(), any(), anyString(), any(),
                 any(), isNull(), anyString());
         verify(engine, times(2)).execute(anyString(), any(), anyString(), anyString(), any());
