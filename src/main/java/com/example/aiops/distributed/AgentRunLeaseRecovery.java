@@ -31,7 +31,7 @@ public class AgentRunLeaseRecovery {
         for(ExpiredRun item:expired){
             String runId=item.runId();
             if("CANCEL_REQUESTED".equals(item.status())){
-                int cancelled=jdbc.update("UPDATE agent_run SET status='CANCELLED',lease_owner=NULL,lease_until=NULL,completed_at=CURRENT_TIMESTAMP(6),version=version+1 WHERE run_id=? AND status='CANCEL_REQUESTED' AND lease_until<=CURRENT_TIMESTAMP(6)",runId);
+                int cancelled=jdbc.update("UPDATE agent_run SET status='CANCELLED',lease_owner=NULL,lease_until=NULL,completed_at=CURRENT_TIMESTAMP(6),recovery_count=recovery_count+1,version=version+1 WHERE run_id=? AND status='CANCEL_REQUESTED' AND lease_until<=CURRENT_TIMESTAMP(6)",runId);
                 if(cancelled==1) {
                     jdbc.update("UPDATE agent_step SET status='FAILED',error_code='RUN_CANCELLED',error_message='Run cancelled after Worker lease expired',completed_at=CURRENT_TIMESTAMP(6) WHERE run_id=? AND status='RUNNING'",runId);
                     jdbc.update("INSERT INTO agent_event(run_id,event_type,event_payload) VALUES(?,'RUN_CANCELLED',JSON_OBJECT('reason','WORKER_LEASE_EXPIRED_AFTER_CANCEL'))",runId);
