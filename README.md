@@ -284,7 +284,7 @@ curl -X POST http://localhost:8080/api/ops/agent/<taskId>/retry \
   -H 'Idempotency-Key: retry-gateway-2026-12-18-001'
 ```
 
-Run 列表只返回当前调用者的任务，size 最大 100。Cancel 是协作式取消，不保证立即终止已发出的外部 HTTP 请求。自动 Retry 仅针对明确分类的瞬时模型网关异常，默认最多两次，退避等待仍在同步请求线程内。
+Run 列表只返回当前调用者的任务，size 最大 100。Cancel 是协作式取消，不保证立即终止已发出的外部 HTTP 请求。自动 Retry 仅针对明确分类的瞬时模型网关异常，默认最多两次，退避由本地有界调度器触发，但 HTTP 请求仍同步等待结果；它不是可跨进程恢复的后台 Worker。
 
 ## 11. 后续扩展
 
