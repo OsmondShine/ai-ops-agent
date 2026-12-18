@@ -4,7 +4,7 @@ import java.util.EnumSet;
 import java.util.Map;
 import java.util.Set;
 
-/** Durable lifecycle states. Terminal states are immutable. */
+/** Durable lifecycle states. FAILED/TIMED_OUT may enter RETRY_WAIT; SUCCEEDED/CANCELLED are final. */
 public enum AgentRunStatus {
     PENDING, QUEUED, RUNNING, WAITING_APPROVAL, RETRY_WAIT, CANCEL_REQUESTED,
     SUCCEEDED, FAILED, CANCELLED, TIMED_OUT;
@@ -22,7 +22,7 @@ public enum AgentRunStatus {
     );
 
     public boolean terminal() {
-        return this == SUCCEEDED || this == FAILED || this == CANCELLED || this == TIMED_OUT;
+        return this == SUCCEEDED || this == CANCELLED;
     }
 
     public boolean canTransitionTo(AgentRunStatus target) {
