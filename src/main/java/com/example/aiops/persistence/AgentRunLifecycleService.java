@@ -33,7 +33,8 @@ public class AgentRunLifecycleService {
         AgentRunStatus current = AgentRunStatus.valueOf(states.getFirst());
         if (current.terminal() || current == AgentRunStatus.FAILED || current == AgentRunStatus.TIMED_OUT) return false;
         if (current == AgentRunStatus.CANCEL_REQUESTED) return true;
-        AgentRunStatus target = current == AgentRunStatus.PENDING
+        AgentRunStatus target = current == AgentRunStatus.PENDING || current == AgentRunStatus.QUEUED
+                || current == AgentRunStatus.RETRY_WAIT
                 ? AgentRunStatus.CANCELLED : AgentRunStatus.CANCEL_REQUESTED;
         current.requireTransitionTo(target);
         int changed = jdbc.update("""
@@ -91,13 +92,20 @@ public class AgentRunLifecycleService {
         appendEvent(runId, "RUN_RETRY_WAIT", Map.of("delayMillis", delayMillis));
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = RunCancelledException.class)
     public void completeRetryWait(String runId) {
+        List<String> states = jdbc.query("SELECT status FROM agent_run WHERE run_id=? FOR UPDATE",
+                (rs, n) -> rs.getString(1), runId);
+        if (states.isEmpty()) throw new AgentRunNotFoundException(runId);
+        if ("CANCELLED".equals(states.getFirst())) throw new RunCancelledException(runId);
+        if (!"RETRY_WAIT".equals(states.getFirst())) {
+            throw new AgentRunConflictException("Run is not waiting for retry");
+        }
         int changed = jdbc.update("""
                 UPDATE agent_run SET status='FAILED', retry_at=NULL, version=version+1
                  WHERE run_id=? AND status='RETRY_WAIT'
                 """, runId);
-        if (changed != 1) throw new AgentRunConflictException("Run is not waiting for retry");
+        if (changed != 1) throw new AgentRunConflictException("Concurrent retry state transition");
         appendEvent(runId, "RUN_RETRY_READY", Map.of());
     }
 
