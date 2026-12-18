@@ -41,7 +41,7 @@ public class AgentRunSubmitService {
             if(existing.isEmpty())throw new IllegalStateException("Idempotency reservation failed");
             if(!existing.getFirst().sameRequest())throw new com.example.aiops.persistence.AgentRunConflictException(
                     "Idempotency-Key was already used with a different request");
-            if(!existing.getFirst().runId().equals(runId))return existing.getFirst();
+            if(!existing.getFirst().runId().equals(runId))return new Submission(existing.getFirst().runId(),true,true);
         }
         Map<String,Object> request=Map.of("serviceName",serviceName,"question",question,
                 "lookbackMinutes",lookbackMinutes,"environment",context.environment());
@@ -60,7 +60,7 @@ public class AgentRunSubmitService {
                     INSERT INTO agent_outbox(outbox_id,aggregate_id,event_type,payload)
                     VALUES(?,?, 'AGENT_RUN_QUEUED', JSON_OBJECT('runId',?))
                     """,UUID.randomUUID().toString(),runId,runId);
-            return new Submission(runId,true);
+            return new Submission(runId,true,false);
         } catch (JacksonException ex) {
             throw new IllegalArgumentException("Cannot serialize queued Agent request",ex);
         }
@@ -73,5 +73,5 @@ public class AgentRunSubmitService {
                     .digest(canonical.getBytes(StandardCharsets.UTF_8)));
         } catch(NoSuchAlgorithmException ex) { throw new IllegalStateException("SHA-256 unavailable",ex); }
     }
-    public record Submission(String runId,boolean sameRequest) {}
+    public record Submission(String runId,boolean sameRequest,boolean replay) {}
 }
