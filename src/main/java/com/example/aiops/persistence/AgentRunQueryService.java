@@ -5,6 +5,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Service;
@@ -100,7 +101,7 @@ public class AgentRunQueryService {
         }
         if (page < 0) throw new IllegalArgumentException("page must be >= 0");
         if (size < 1 || size > 100) throw new IllegalArgumentException("size must be between 1 and 100");
-        String normalizedStatus = status == null || status.isBlank() ? null : status.trim().toUpperCase();
+        String normalizedStatus = status == null || status.isBlank() ? null : status.trim().toUpperCase(Locale.ROOT);
         if (normalizedStatus != null) {
             try { AgentRunStatus.valueOf(normalizedStatus); }
             catch (IllegalArgumentException ex) { throw new IllegalArgumentException("Unsupported Run status"); }
@@ -127,7 +128,7 @@ public class AgentRunQueryService {
                      ORDER BY created_at DESC, run_id DESC LIMIT ? OFFSET ?
                     """, this::mapSummary, tenantId, userId, normalizedStatus, size, offset);
         long count = total == null ? 0 : total;
-        int pages = (int) Math.min(Integer.MAX_VALUE, (count + size - 1) / size);
+        int pages = (int) Math.min(Integer.MAX_VALUE, count / size + (count % size == 0 ? 0 : 1));
         return new AgentRunPageResponse(items, page, size, count, pages);
     }
 
