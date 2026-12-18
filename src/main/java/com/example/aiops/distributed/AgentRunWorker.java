@@ -15,6 +15,7 @@ import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
+import jakarta.annotation.PreDestroy;
 import tools.jackson.databind.json.JsonMapper;
 
 @Component
@@ -100,6 +101,9 @@ public class AgentRunWorker {
             redisLease.release(runId,owner);
         }
     }
+    @PreDestroy
+    public void shutdownHeartbeat() { heartbeat.shutdownNow(); }
+
     private record RunPayload(Map<String,Object> request,Map<String,Object> context,
                               Instant startedAt,Instant deadline) {}
 }
