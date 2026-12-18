@@ -671,6 +671,8 @@ class AgentPersistenceIntegrationTest {
 
         jdbc.update("UPDATE agent_run SET lease_until=TIMESTAMPADD(SECOND,-1,CURRENT_TIMESTAMP(6)) WHERE run_id=?",
                 runId);
+        jdbc.update("UPDATE agent_outbox SET status='PUBLISHED',published_at=CURRENT_TIMESTAMP(6) WHERE aggregate_id=?",
+                runId);
         new AgentRunLeaseRecovery(jdbc).recoverExpiredLeases();
 
         assertThat(jdbc.queryForObject("SELECT status FROM agent_run WHERE run_id=?", String.class, runId))
