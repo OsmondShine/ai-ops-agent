@@ -29,3 +29,13 @@ CREATE TABLE agent_outbox_dead_letter (
     UNIQUE KEY uk_agent_outbox_dead_letter_outbox (outbox_id),
     KEY idx_agent_outbox_dead_letter_aggregate (aggregate_id,dead_lettered_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE agent_global_runtime_limit (
+    singleton_id TINYINT NOT NULL,
+    max_queued INT NOT NULL DEFAULT 5000,
+    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
+        ON UPDATE CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (singleton_id),
+    CONSTRAINT chk_agent_global_limit_singleton CHECK (singleton_id=1),
+    CONSTRAINT chk_agent_global_max_queued CHECK (max_queued > 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
