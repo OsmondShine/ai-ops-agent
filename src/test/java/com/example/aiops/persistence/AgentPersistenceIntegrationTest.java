@@ -499,6 +499,7 @@ class AgentPersistenceIntegrationTest {
 
 
     @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void retryWaitCanBeCancelledWithoutLaunchingAnotherAttempt() {
         ToolExecutionContext caller = caller("tenant-a", "user-a");
         String runId = UUID.randomUUID().toString();
