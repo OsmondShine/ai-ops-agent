@@ -42,7 +42,8 @@ AI Ops Agent 是基于 Java/Spring AI 的企业级智能运维诊断系统。用
 - 不允许 Shell、任意 SQL、任意 PromQL、Kubernetes 写操作或任意远程命令。
 - 已迁移为 Java Runtime 自主控制 Tool Calling 循环，Spring AI ChatClient 仅负责单轮模型请求和工具 Schema 适配。
 - Iteration 1 已接入 MySQL Run/Step/Message/Event 持久化和任务详情查询。
-- 取消、重试、崩溃恢复、分布式调度、完整 RAG 和审批工作流尚未形成完整实现。
+- Iteration 3 已实现协作式取消、Run Deadline、人工重试新 Attempt、启动时保守恢复；自动重试/退避和分页列表尚未实现。
+- 分布式调度、完整 RAG 和审批工作流尚未形成完整实现。
 
 ## 2. 核心架构原则
 
@@ -298,7 +299,7 @@ RAG 结果也属于不可信数据，必须进行租户/ACL 过滤，不能覆�
 |---|---|---|---|
 | Iteration 1 | 任务持久化与查询 | Run/Step/Message/Event、事务边界、任务详情 API、MySQL 测试 | **已实现** |
 | Iteration 2 | 可控执行引擎 | User-Controlled Tool Calling、消息协议、Tool Call ID、预算和循环控制 | 已实现 |
-| Iteration 3 | 生命周期与恢复 | 状态机、Cancel/Retry/Timeout、恢复、幂等和并发控制 | 规划中 |
+| Iteration 3 | 生命周期与恢复 | 状态机、Cancel/Retry/Timeout、保守恢复、Attempt 链 | 基础能力已实现，自动重试/退避待补齐 |
 | Iteration 4 | 分布式执行 | MQ、Worker、Lease、fencing token、Redis 协调 | 规划中 |
 | Iteration 5 | 安全治理与审批 | 风险策略、审批工作流、审计、生产写操作保护 | 规划中 |
 | Iteration 6 | 企业级 RAG | 知识入库、向量/混合检索、ACL、重排和引用 | 规划中 |
@@ -324,12 +325,12 @@ RAG 结果也属于不可信数据，必须进行租户/ACL 过滤，不能覆�
 
 详细设计：[Iteration 2 — 可控执行引擎](./iterations/ITERATION-2-CONTROLLED-EXECUTION.md)
 
-### Iteration 3 — 生命周期与恢复（规划中）
+### Iteration 3 — 生命周期与恢复（基础能力已实现）
 
-- 状态机和非法迁移保护。
-- Cancel、Retry、Timeout、列表/分页查询。
-- 进程崩溃恢复、未完成 Step 处理、幂等和并发保护。
-- 定义只读重试与未来写操作重试的安全边界。
+- Run 状态机、终态保护、Cancel/Timeout 检查点。
+- Owner-scoped Cancel API 与手动 Retry API；Retry 创建新 Run Attempt 并持久化父子关系。
+- 启动恢复将不确定的 RUNNING/CANCEL_REQUESTED Run 标记 FAILED，不盲目重放外部调用。
+- 自动重试/退避、列表分页、细粒度可重放 Step 仍待补齐。
 
 详细设计：[Iteration 3 — 生命周期与恢复](./iterations/ITERATION-3-LIFECYCLE-RECOVERY.md)
 
@@ -406,7 +407,7 @@ com.example.aiops
 
 ## 13. 当前基线与 AI 接续提示
 
-当前代码基线为 feature/iteration-1-persistence，Iteration 1 已实现，下一项主要工程工作为 Iteration 2 — User-Controlled Tool Calling。
+当前代码基线以当前目标分支为准：feature/iteration-3-lifecycle-recovery。Iteration 1/2 已实现；Iteration 3 生命周期基础能力已实现，需以 CI 和后续补齐项作为 DoD 依据。
 
 推荐 AI 接续提示：
 
