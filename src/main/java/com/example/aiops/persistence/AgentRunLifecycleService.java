@@ -157,6 +157,9 @@ public class AgentRunLifecycleService {
     @Transactional
     public int createRetryRun(String retryRunId, String parentRunId, ToolExecutionContext caller,
             String description, Object request, Instant deadline, String idempotencyKey, String requestHash) {
+        // Reserve/lock the retry chain before inserting a child Run. Concurrent requests then
+        // serialize on the root row and cannot deadlock on each other's uncommitted child rows.
+        RetryReservation reservation = reserveRetryAttempt(parentRunId, caller.tenantId(), caller.userId());
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
             persistence.createRunWithDeadline(retryRunId, caller, description, request, deadline);
         } else {
@@ -166,13 +169,19 @@ public class AgentRunLifecycleService {
                 throw new AgentRunAlreadySubmittedException(submission.runId());
             }
         }
-        return linkRetry(parentRunId, retryRunId, caller.tenantId(), caller.userId());
+        linkRetryMetadata(parentRunId, retryRunId, caller.tenantId(), caller.userId(), reservation);
+        return reservation.attemptNo();
     }
 
     @Transactional
     public int linkRetry(String originalRunId, String retryRunId, String tenantId, String userId) {
-        // Lock the root first for every retry in the chain; this gives all concurrent retries
-        // one deterministic lock order and prevents root/descendant deadlocks.
+        RetryReservation reservation = reserveRetryAttempt(originalRunId, tenantId, userId);
+        linkRetryMetadata(originalRunId, retryRunId, tenantId, userId, reservation);
+        return reservation.attemptNo();
+    }
+
+    private RetryReservation reserveRetryAttempt(String originalRunId, String tenantId, String userId) {
+        // The root is always the first locked row for every attempt in this chain.
         List<String> roots = jdbc.query("""
                 SELECT COALESCE(retry_root_run_id, run_id)
                   FROM agent_run
@@ -180,6 +189,7 @@ public class AgentRunLifecycleService {
                 """, (rs, n) -> rs.getString(1), originalRunId, tenantId, userId);
         if (roots.isEmpty()) throw new AgentRunNotFoundException(originalRunId);
         String rootRunId = roots.getFirst();
+
         List<Integer> counters = jdbc.query("""
                 SELECT retry_count FROM agent_run
                  WHERE run_id=? AND tenant_id=? AND user_id=? FOR UPDATE
@@ -187,6 +197,9 @@ public class AgentRunLifecycleService {
         if (counters.isEmpty()) throw new AgentRunNotFoundException(rootRunId);
         int retryCount = counters.getFirst();
         if (retryCount >= 2) throw new AgentRunConflictException("Maximum retry attempts exceeded");
+
+        // Locking read is a current read under InnoDB REPEATABLE READ. It observes a child
+        // committed by the preceding retry transaction after this caller waited for the root lock.
         List<String> activeAttempts = jdbc.query("""
                 SELECT run_id FROM agent_run
                  WHERE (run_id=? OR retry_root_run_id=?) AND run_id<>?
@@ -197,13 +210,12 @@ public class AgentRunLifecycleService {
             throw new AgentRunConflictException("An Attempt in this retry chain is still active");
         }
 
-        List<RetryParent> parents = jdbc.query("""
-                SELECT status, attempt_no FROM agent_run
+        List<String> parentStates = jdbc.query("""
+                SELECT status FROM agent_run
                  WHERE run_id=? AND tenant_id=? AND user_id=? FOR UPDATE
-                """, (rs, n) -> new RetryParent(rs.getString("status"), rs.getInt("attempt_no")),
-                originalRunId, tenantId, userId);
-        if (parents.isEmpty()) throw new AgentRunNotFoundException(originalRunId);
-        AgentRunStatus parentStatus = AgentRunStatus.valueOf(parents.getFirst().status());
+                """, (rs, n) -> rs.getString(1), originalRunId, tenantId, userId);
+        if (parentStates.isEmpty()) throw new AgentRunNotFoundException(originalRunId);
+        AgentRunStatus parentStatus = AgentRunStatus.valueOf(parentStates.getFirst());
         if (parentStatus == AgentRunStatus.CANCELLED) throw new RunCancelledException(originalRunId);
         if (parentStatus != AgentRunStatus.FAILED && parentStatus != AgentRunStatus.TIMED_OUT
                 && parentStatus != AgentRunStatus.RETRY_WAIT) {
@@ -218,26 +230,32 @@ public class AgentRunLifecycleService {
             if (ready != 1) throw new AgentRunConflictException("Retry wait state changed concurrently");
             appendEvent(originalRunId, "RUN_RETRY_READY", Map.of());
         }
+
         int changedRoot = jdbc.update("""
                 UPDATE agent_run SET retry_count=retry_count+1, version=version+1
                  WHERE run_id=? AND tenant_id=? AND user_id=? AND retry_count=?
                 """, rootRunId, tenantId, userId, retryCount);
         if (changedRoot != 1) throw new AgentRunConflictException("Concurrent retry request rejected");
-        int attempt = retryCount + 2;
+        return new RetryReservation(rootRunId, retryCount + 2);
+    }
+
+    private void linkRetryMetadata(String originalRunId, String retryRunId, String tenantId, String userId,
+                                   RetryReservation reservation) {
         int changed = jdbc.update("""
                 UPDATE agent_run SET retry_of_run_id=?, retry_root_run_id=?, attempt_no=?, version=version+1
                  WHERE run_id=? AND tenant_id=? AND user_id=? AND status='RUNNING'
-                """, originalRunId, rootRunId, attempt, retryRunId, tenantId, userId);
+                """, originalRunId, reservation.rootRunId(), reservation.attemptNo(),
+                retryRunId, tenantId, userId);
         if (changed != 1) throw new AgentRunConflictException("Retry Run is missing or not RUNNING");
         appendEvent(retryRunId, "RUN_RETRY_CREATED",
-                Map.of("retryOfRunId", originalRunId, "rootRunId", rootRunId, "attemptNo", attempt));
-        appendEvent(rootRunId, "RUN_RETRY_STARTED",
-                Map.of("retryRunId", retryRunId, "attemptNo", attempt));
-        return attempt;
+                Map.of("retryOfRunId", originalRunId, "rootRunId", reservation.rootRunId(),
+                        "attemptNo", reservation.attemptNo()));
+        appendEvent(reservation.rootRunId(), "RUN_RETRY_STARTED",
+                Map.of("retryRunId", retryRunId, "attemptNo", reservation.attemptNo()));
     }
 
     private record AbandonedRun(String runId, String status) {}
-    private record RetryParent(String status, int attemptNo) {}
+    private record RetryReservation(String rootRunId, int attemptNo) {}
     private record RunCheckpoint(String status, Instant deadlineAt) {}
 
     private void transitionLocked(String runId, AgentRunStatus from, AgentRunStatus to,
