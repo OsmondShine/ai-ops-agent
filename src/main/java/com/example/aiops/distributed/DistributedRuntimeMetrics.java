@@ -21,7 +21,7 @@ public class DistributedRuntimeMetrics {
     private final AtomicInteger activeWorkers = new AtomicInteger();
     private final AtomicLong queued = new AtomicLong(), running = new AtomicLong(),
             retryWaiting = new AtomicLong(), pendingOutbox = new AtomicLong(), deadOutbox = new AtomicLong(), leaseRecoveries = new AtomicLong(),
-            oldestOutboxAgeSeconds = new AtomicLong(), expiredLeases = new AtomicLong(), rabbitQueueDepth = new AtomicLong(), rabbitDlqDepth = new AtomicLong();
+            oldestOutboxAgeSeconds = new AtomicLong(), expiredLeases = new AtomicLong(), rabbitQueueDepth = new AtomicLong(), rabbitDlqDepth = new AtomicLong(), brokerDeadLetters = new AtomicLong();
 
     public DistributedRuntimeMetrics(MeterRegistry registry, JdbcTemplate jdbc, WorkerDrainLifecycle drain, RabbitAdmin rabbitAdmin) {
         this.jdbc = jdbc;
@@ -50,6 +50,7 @@ public class DistributedRuntimeMetrics {
         registry.gauge("aiops.worker.lease.expired", expiredLeases);
         registry.gauge("aiops.rabbit.queue.depth", rabbitQueueDepth);
         registry.gauge("aiops.rabbit.dlq.depth", rabbitDlqDepth);
+        registry.gauge("aiops.rabbit.dlq.archived", brokerDeadLetters);
     }
 
     public void outboxPublished() { outboxPublished.increment(); }
@@ -91,6 +92,7 @@ public class DistributedRuntimeMetrics {
             QueueInformation dlqInfo=rabbitAdmin.getQueueInfo(DistributedQueueConfiguration.DEAD_QUEUE);
             rabbitQueueDepth.set(queueInfo==null?0:queueInfo.getMessageCount());
             rabbitDlqDepth.set(dlqInfo==null?0:dlqInfo.getMessageCount());
+            brokerDeadLetters.set(jdbc.queryForObject("SELECT COUNT(*) FROM agent_broker_dead_letter",Long.class));
         } catch (RuntimeException ignored) {
             // Metrics must never become a dependency of task execution.
         }
