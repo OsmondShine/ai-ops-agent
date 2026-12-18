@@ -1,6 +1,7 @@
 package com.example.aiops.persistence;
 
 import com.example.aiops.context.ToolExecutionContext;
+import com.example.aiops.distributed.WorkerLeaseContext;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -51,11 +52,20 @@ public class AgentRunLifecycleService {
     @Transactional(noRollbackFor = {RunCancelledException.class, RunTimedOutException.class})
     public void checkpoint(String runId, Instant deadline) {
         List<RunCheckpoint> rows = jdbc.query("""
-                SELECT status, deadline_at FROM agent_run WHERE run_id=? FOR UPDATE
+                SELECT status, deadline_at, lease_owner, fencing_token, lease_until FROM agent_run WHERE run_id=? FOR UPDATE
                 """, (rs, n) -> new RunCheckpoint(rs.getString("status"),
-                rs.getTimestamp("deadline_at") == null ? null : rs.getTimestamp("deadline_at").toInstant()), runId);
+                rs.getTimestamp("deadline_at") == null ? null : rs.getTimestamp("deadline_at").toInstant(),
+                rs.getString("lease_owner"), rs.getLong("fencing_token"),
+                rs.getTimestamp("lease_until") == null ? null : rs.getTimestamp("lease_until").toInstant()), runId);
         if (rows.isEmpty()) throw new IllegalStateException("Agent run not found: " + runId);
         RunCheckpoint row = rows.getFirst();
+        WorkerLeaseContext.Lease lease = WorkerLeaseContext.current();
+        if (lease != null && lease.runId().equals(runId)
+                && (!lease.owner().equals(row.leaseOwner())
+                || lease.fencingToken() != row.fencingToken()
+                || row.leaseUntil() == null || !Instant.now().isBefore(row.leaseUntil()))) {
+            throw new AgentRunConflictException("Worker lease lost; stale fencing token rejected");
+        }
         AgentRunStatus status = AgentRunStatus.valueOf(row.status());
         Instant effectiveDeadline = row.deadlineAt() == null ? deadline : row.deadlineAt();
         if (status == AgentRunStatus.CANCEL_REQUESTED) {
@@ -249,7 +259,7 @@ public class AgentRunLifecycleService {
 
     private record AbandonedRun(String runId, String status) {}
     private record RetryReservation(String rootRunId, int attemptNo) {}
-    private record RunCheckpoint(String status, Instant deadlineAt) {}
+    private record RunCheckpoint(String status, Instant deadlineAt, String leaseOwner, long fencingToken, Instant leaseUntil) {}
 
     private void transitionLocked(String runId, AgentRunStatus from, AgentRunStatus to,
                                   String event, Object payload) {
