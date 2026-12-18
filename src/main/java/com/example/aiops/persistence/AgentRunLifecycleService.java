@@ -95,9 +95,11 @@ public class AgentRunLifecycleService {
     @Transactional
     public int linkRetry(String originalRunId, String retryRunId, String tenantId, String userId) {
         List<RetryParent> parents = jdbc.query("""
-                SELECT status, attempt_no FROM agent_run
+                SELECT status, attempt_no, COALESCE(retry_of_run_id, run_id) AS root_run_id
+                  FROM agent_run
                  WHERE run_id=? AND tenant_id=? AND user_id=? FOR UPDATE
-                """, (rs, n) -> new RetryParent(rs.getString("status"), rs.getInt("attempt_no")),
+                """, (rs, n) -> new RetryParent(rs.getString("status"),
+                        rs.getInt("attempt_no"), rs.getString("root_run_id")),
                 originalRunId, tenantId, userId);
         if (parents.isEmpty()) throw new AgentRunNotFoundException(originalRunId);
         RetryParent parent = parents.getFirst();
@@ -105,21 +107,32 @@ public class AgentRunLifecycleService {
         if (parentStatus != AgentRunStatus.FAILED && parentStatus != AgentRunStatus.TIMED_OUT) {
             throw new IllegalStateException("Only FAILED or TIMED_OUT runs can be retried");
         }
-        if (parent.attemptNo() >= 3) throw new IllegalStateException("Maximum retry attempts exceeded");
-        int attempt = parent.attemptNo() + 1;
+        List<Integer> counters = jdbc.query("""
+                SELECT retry_count FROM agent_run
+                 WHERE run_id=? AND tenant_id=? AND user_id=? FOR UPDATE
+                """, (rs, n) -> rs.getInt(1), parent.rootRunId(), tenantId, userId);
+        if (counters.isEmpty()) throw new AgentRunNotFoundException(parent.rootRunId());
+        int retryCount = counters.getFirst();
+        if (retryCount >= 2) throw new IllegalStateException("Maximum retry attempts exceeded");
+        int changedRoot = jdbc.update("""
+                UPDATE agent_run SET retry_count=retry_count+1, version=version+1
+                 WHERE run_id=? AND tenant_id=? AND user_id=? AND retry_count=?
+                """, parent.rootRunId(), tenantId, userId, retryCount);
+        if (changedRoot != 1) throw new IllegalStateException("Concurrent retry request rejected");
+        int attempt = retryCount + 2;
         int changed = jdbc.update("""
                 UPDATE agent_run SET retry_of_run_id=?, attempt_no=?, version=version+1
                  WHERE run_id=? AND tenant_id=? AND user_id=? AND status='RUNNING'
                 """, originalRunId, attempt, retryRunId, tenantId, userId);
         if (changed != 1) throw new IllegalStateException("Retry run is missing or not RUNNING");
         appendEvent(retryRunId, "RUN_RETRY_CREATED",
-                Map.of("retryOfRunId", originalRunId, "attemptNo", attempt));
-        appendEvent(originalRunId, "RUN_RETRY_STARTED",
+                Map.of("retryOfRunId", originalRunId, "rootRunId", parent.rootRunId(), "attemptNo", attempt));
+        appendEvent(parent.rootRunId(), "RUN_RETRY_STARTED",
                 Map.of("retryRunId", retryRunId, "attemptNo", attempt));
         return attempt;
     }
 
-    private record RetryParent(String status, int attemptNo) {}
+    private record RetryParent(String status, int attemptNo, String rootRunId) {}
 
     private void transitionLocked(String runId, AgentRunStatus from, AgentRunStatus to,
                                   String event, Object payload) {
