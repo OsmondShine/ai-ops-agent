@@ -43,7 +43,7 @@ public class AgentRunWorker {
     public AgentRunWorker(RedisWorkerLease redisLease,AgentRunLeaseService leaseService,
                           AgentExecutionEngine engine,JdbcTemplate jdbc,JsonMapper json,
                           @Value("${ops.agent.distributed.lease-ttl-seconds:30}") long leaseTtlSeconds) {
-        this.redisLease=redisLease;this.leaseService=leaseService;this.engine=engine;this.jdbc=jdbc;this.json=json;this.leaseTtl=Duration.ofSeconds(Math.max(5,leaseTtlSeconds));
+        this.redisLease=redisLease;this.leaseService=leaseService;this.engine=engine;this.jdbc=jdbc;this.json=json;this.leaseTtl=Duration.ofSeconds(Math.max(20,leaseTtlSeconds));
     }
 
     @RabbitListener(queues=DistributedQueueConfiguration.QUEUE, concurrency="${ops.agent.distributed.worker-concurrency:2}")
