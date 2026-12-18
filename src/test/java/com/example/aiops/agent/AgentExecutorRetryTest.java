@@ -46,6 +46,28 @@ class AgentExecutorRetryTest {
         verify(engine, times(2)).execute(anyString(), any(), anyString(), anyString(), any());
     }
 
+
+    @Test
+    void doesNotRetryDatabaseFailuresEvenWhenTheirCauseLooksLikeATimeout() {
+        AgentExecutionEngine engine = mock(AgentExecutionEngine.class);
+        OpsCallerContextProvider callerProvider = mock(OpsCallerContextProvider.class);
+        AgentRunPersistenceService persistence = mock(AgentRunPersistenceService.class);
+        AgentRunLifecycleService lifecycle = mock(AgentRunLifecycleService.class);
+        ToolExecutionContext caller = new ToolExecutionContext("tenant-a", "user-a", "test",
+                Set.of("OPS_METRICS_READ"), Set.of("default"), Set.of("gateway"), 30, "task");
+        when(callerProvider.current()).thenReturn(caller);
+        doThrow(new IllegalStateException("database unavailable", new SocketTimeoutException()))
+                .when(persistence).createRunWithDeadline(anyString(), any(), anyString(), any(), any());
+        AgentExecutor executor = new AgentExecutor(engine, callerProvider, new AgentProperties(),
+                persistence, lifecycle);
+
+        assertThatThrownBy(() -> executor.execute(new AgentRequest("gateway", "Check latency", 30)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("database unavailable");
+        verifyNoInteractions(engine);
+        verify(lifecycle, never()).scheduleRetryWait(anyString(), anyLong());
+    }
+
     @Test
     void doesNotRetryNonTransientFailures() {
         AgentExecutionEngine engine = mock(AgentExecutionEngine.class);
