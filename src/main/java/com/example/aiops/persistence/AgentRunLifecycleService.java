@@ -185,12 +185,13 @@ public class AgentRunLifecycleService {
         if (counters.isEmpty()) throw new AgentRunNotFoundException(rootRunId);
         int retryCount = counters.getFirst();
         if (retryCount >= 2) throw new AgentRunConflictException("Maximum retry attempts exceeded");
-        Integer activeAttempts = jdbc.queryForObject("""
-                SELECT COUNT(*) FROM agent_run
+        List<String> activeAttempts = jdbc.query("""
+                SELECT run_id FROM agent_run
                  WHERE (run_id=? OR retry_root_run_id=?)
                    AND status IN ('PENDING','QUEUED','RUNNING','WAITING_APPROVAL','RETRY_WAIT','CANCEL_REQUESTED')
-                """, Integer.class, rootRunId, rootRunId);
-        if (activeAttempts != null && activeAttempts > 0) {
+                 FOR UPDATE
+                """, (rs, n) -> rs.getString(1), rootRunId, rootRunId);
+        if (!activeAttempts.isEmpty()) {
             throw new AgentRunConflictException("An Attempt in this retry chain is still active");
         }
 
