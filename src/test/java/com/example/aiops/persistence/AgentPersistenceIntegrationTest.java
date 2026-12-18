@@ -759,6 +759,8 @@ class AgentPersistenceIntegrationTest {
                 String.class,outboxId)).isEqualTo("DEAD");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM agent_outbox_dead_letter WHERE outbox_id=?",
                 Integer.class,outboxId)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT status FROM agent_run WHERE run_id=?",String.class,runId))
+                .isEqualTo("FAILED");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM agent_event WHERE run_id=? AND event_type='OUTBOX_DEAD_LETTERED'",
                 Integer.class,runId)).isEqualTo(1);
     }
