@@ -162,6 +162,9 @@ public class AgentExecutionEngine {
                     Map<String,Object> raw = toolExecutor.execute(call.name(), arguments, context, call.id());
                     lifecycle.checkpoint(runId, deadline);
                     result = sanitizer.sanitize(raw, properties.getMaxToolResultBytes());
+                } catch (com.example.aiops.persistence.RunCancelledException
+                         | com.example.aiops.persistence.RunTimedOutException ex) {
+                    throw ex;
                 } catch (SecurityException ex) {
                     result = sanitizer.sanitize(Map.of("ok", false,
                             "error", "Tool call denied by runtime policy"), properties.getMaxToolResultBytes());
