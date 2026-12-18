@@ -168,7 +168,8 @@ public class AgentExecutor {
             if (name.contains("sockettimeoutexception") || name.contains("timeoutexception") || name.contains("connectexception")
                     || name.contains("resourceaccessexception") || name.contains("httpservererror")
                     || name.contains("ratelimit") || name.contains("apitimeout")
-                    || name.contains("connectionexception") || name.contains("temporarilyunavailable")\n                    || name.contains("internalserverexception") || name.contains("serviceunavailable")) return true;
+                    || name.contains("connectionexception") || name.contains("temporarilyunavailable")
+                    || name.contains("internalserverexception") || name.contains("serviceunavailable")) return true;
         }
         return false;
     }
