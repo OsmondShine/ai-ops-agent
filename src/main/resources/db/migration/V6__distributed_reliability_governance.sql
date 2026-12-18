@@ -1,0 +1,17 @@
+-- Iteration 5: bounded tenant admission, durable retry scheduling and worker governance.
+ALTER TABLE agent_run
+    ADD COLUMN tenant_slot_acquired TINYINT(1) NOT NULL DEFAULT 0 AFTER fencing_token,
+    ADD KEY idx_agent_run_retry_ready (status, retry_at, created_at);
+
+CREATE TABLE agent_tenant_runtime_limit (
+    tenant_id VARCHAR(128) NOT NULL,
+    max_running INT NOT NULL DEFAULT 2,
+    max_queued INT NOT NULL DEFAULT 100,
+    running_count INT NOT NULL DEFAULT 0,
+    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
+        ON UPDATE CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (tenant_id),
+    CONSTRAINT chk_agent_tenant_max_running CHECK (max_running > 0),
+    CONSTRAINT chk_agent_tenant_max_queued CHECK (max_queued > 0),
+    CONSTRAINT chk_agent_tenant_running_count CHECK (running_count >= 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
