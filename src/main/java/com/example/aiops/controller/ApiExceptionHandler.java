@@ -1,6 +1,9 @@
 package com.example.aiops.controller;
 
 import com.example.aiops.persistence.AgentRunNotFoundException;
+import com.example.aiops.persistence.AgentRunConflictException;
+import com.example.aiops.persistence.RunCancelledException;
+import com.example.aiops.persistence.RunTimedOutException;
 import com.example.aiops.tool.ToolExecutionException;
 import java.time.Instant;
 import java.util.Map;
@@ -35,6 +38,21 @@ public class ApiExceptionHandler {
     ResponseEntity<Map<String, Object>> forbidden(SecurityException ex) {
         log.warn("Access denied: {}", ex.getMessage());
         return response(HttpStatus.FORBIDDEN, "ACCESS_DENIED", ex.getMessage());
+    }
+
+    @ExceptionHandler(AgentRunConflictException.class)
+    ResponseEntity<Map<String, Object>> runConflict(AgentRunConflictException ex) {
+        return response(HttpStatus.CONFLICT, "RUN_STATE_CONFLICT", ex.getMessage());
+    }
+
+    @ExceptionHandler(RunCancelledException.class)
+    ResponseEntity<Map<String, Object>> runCancelled(RunCancelledException ex) {
+        return response(HttpStatus.CONFLICT, "RUN_CANCELLED", "Agent run was cancelled");
+    }
+
+    @ExceptionHandler(RunTimedOutException.class)
+    ResponseEntity<Map<String, Object>> runTimedOut(RunTimedOutException ex) {
+        return response(HttpStatus.GATEWAY_TIMEOUT, "RUN_TIMED_OUT", "Agent run exceeded its deadline");
     }
 
     @ExceptionHandler(AgentRunNotFoundException.class)
