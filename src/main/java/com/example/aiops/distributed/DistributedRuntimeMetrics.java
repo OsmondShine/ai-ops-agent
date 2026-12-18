@@ -19,7 +19,7 @@ public class DistributedRuntimeMetrics {
     private final AtomicLong queued = new AtomicLong(), running = new AtomicLong(),
             retryWaiting = new AtomicLong(), pendingOutbox = new AtomicLong();
 
-    public DistributedRuntimeMetrics(MeterRegistry registry, JdbcTemplate jdbc) {
+    public DistributedRuntimeMetrics(MeterRegistry registry, JdbcTemplate jdbc, WorkerDrainLifecycle drain) {
         this.jdbc = jdbc;
         started = registry.counter("aiops.worker.started");
         succeeded = registry.counter("aiops.worker.succeeded");
@@ -32,6 +32,7 @@ public class DistributedRuntimeMetrics {
         leaseLost = registry.counter("aiops.worker.lease.lost");
         fenced = registry.counter("aiops.worker.fencing.rejected");
         registry.gauge("aiops.worker.active", activeWorkers);
+        registry.gauge("aiops.worker.draining", drain, value -> value.isDraining() ? 1 : 0);
         registry.gauge("aiops.runs.queued", queued);
         registry.gauge("aiops.runs.running", running);
         registry.gauge("aiops.runs.retry.waiting", retryWaiting);
