@@ -155,7 +155,7 @@ docker compose -f local-dev/docker-compose.yml --profile distributed up -d redis
 
 ## 9. 测试覆盖
 
-- MySQL 8 Testcontainers：Run + Outbox 原子入队、幂等、租户并发配额、过期 Lease 恢复与恢复上限、Retry Wait 到期重新入队、Outbox Dead Letter、Rabbit DLQ 归档。
+- MySQL 8 Testcontainers：Run + Outbox 原子入队、幂等、租户/全局队列背压、租户并发配额、过期 Lease 恢复与恢复上限、Retry Wait 到期重新入队、Outbox Dead Letter、Rabbit DLQ 归档。
 - RabbitMQ Testcontainers：Publisher Confirm ACK、重复消息投递。
 - Redis Testcontainers：Lease acquire、owner compare-and-renew、owner compare-and-release。
 - Unit Test：仅对临时 LLM Provider 错误重试、指数退避上限。
