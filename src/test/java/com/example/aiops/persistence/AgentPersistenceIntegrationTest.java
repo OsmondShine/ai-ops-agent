@@ -278,10 +278,10 @@ class AgentPersistenceIntegrationTest {
                 Map.of("serviceName", "gateway", "question", "Check latency", "lookbackMinutes", 30));
         persistenceService.failRun(originalId, "SocketTimeoutException", "Agent execution failed");
 
-        persistenceService.createRun(retryId, caller, "Retry gateway diagnosis",
-                Map.of("serviceName", "gateway", "question", "Check latency", "lookbackMinutes", 30));
-        assertThat(lifecycleService.linkRetry(originalId, retryId,
-                caller.tenantId(), caller.userId())).isEqualTo(2);
+        assertThat(lifecycleService.createRetryRun(retryId, originalId, caller,
+                "Retry gateway diagnosis",
+                Map.of("serviceName", "gateway", "question", "Check latency", "lookbackMinutes", 30),
+                Instant.now().plusSeconds(300), null, null)).isEqualTo(2);
 
         AgentRunDetailResponse original = queryService.getRunDetail(
                 originalId, caller.tenantId(), caller.userId());
@@ -306,19 +306,16 @@ class AgentPersistenceIntegrationTest {
         persistenceService.createRun(first, caller, "Retry chain", Map.of());
         persistenceService.failRun(first, "TransientFailure", "failed");
 
-        persistenceService.createRun(second, caller, "Retry chain", Map.of());
-        assertThat(lifecycleService.linkRetry(first, second, caller.tenantId(), caller.userId()))
-                .isEqualTo(2);
+        assertThat(lifecycleService.createRetryRun(second, first, caller, "Retry chain", Map.of(),
+                Instant.now().plusSeconds(60), null, null)).isEqualTo(2);
         persistenceService.failRun(second, "TransientFailure", "failed");
 
-        persistenceService.createRun(third, caller, "Retry chain", Map.of());
-        assertThat(lifecycleService.linkRetry(second, third, caller.tenantId(), caller.userId()))
-                .isEqualTo(3);
+        assertThat(lifecycleService.createRetryRun(third, second, caller, "Retry chain", Map.of(),
+                Instant.now().plusSeconds(60), null, null)).isEqualTo(3);
         persistenceService.failRun(third, "TransientFailure", "failed");
 
-        persistenceService.createRun(fourth, caller, "Retry chain", Map.of());
-        assertThatThrownBy(() -> lifecycleService.linkRetry(
-                third, fourth, caller.tenantId(), caller.userId()))
+        assertThatThrownBy(() -> lifecycleService.createRetryRun(
+                fourth, third, caller, "Retry chain", Map.of(), Instant.now().plusSeconds(60), null, null))
                 .isInstanceOf(AgentRunConflictException.class)
                 .hasMessageContaining("Maximum retry attempts");
     }
