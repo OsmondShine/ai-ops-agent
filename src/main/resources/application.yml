@@ -59,6 +59,11 @@ management:
     health:
       probes:
         enabled: true
+  health:
+    rabbit:
+      enabled: ${AGENT_DISTRIBUTED_ENABLED:false}
+    redis:
+      enabled: ${AGENT_DISTRIBUTED_ENABLED:false}
   metrics:
     distribution:
       percentiles-histogram:
