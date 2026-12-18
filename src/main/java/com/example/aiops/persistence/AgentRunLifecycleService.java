@@ -111,31 +111,42 @@ public class AgentRunLifecycleService {
 
     @Transactional
     public int recoverAbandonedRuns() {
-        List<String> runIds = jdbc.query(
-                "SELECT run_id FROM agent_run WHERE status IN ('RUNNING','CANCEL_REQUESTED','RETRY_WAIT') FOR UPDATE",
-                (rs, n) -> rs.getString(1));
-        for (String runId : runIds) {
+        List<AbandonedRun> runs = jdbc.query("""
+                SELECT run_id, status FROM agent_run
+                 WHERE status IN ('RUNNING','CANCEL_REQUESTED','RETRY_WAIT')
+                 ORDER BY created_at ASC FOR UPDATE
+                """, (rs, n) -> new AbandonedRun(rs.getString("run_id"), rs.getString("status")));
+        for (AbandonedRun run : runs) {
             jdbc.update("""
                     UPDATE agent_step SET status='FAILED', error_code='PROCESS_RESTARTED',
                            error_message='Execution interrupted by process restart',
                            completed_at=CURRENT_TIMESTAMP(6),
                            duration_ms=TIMESTAMPDIFF(MICROSECOND, started_at, CURRENT_TIMESTAMP(6)) DIV 1000
                      WHERE run_id=? AND status='RUNNING'
-                    """, runId);
-            jdbc.update("""
-                    UPDATE agent_run SET status='FAILED', error_code='PROCESS_RESTARTED',
-                           error_message='Run interrupted by process restart',
-                           completed_at=CURRENT_TIMESTAMP(6), recovery_count=recovery_count+1,
-                           version=version+1
-                     WHERE run_id=? AND status IN ('RUNNING','CANCEL_REQUESTED','RETRY_WAIT')
-                    """, runId);
-            appendEvent(runId, "RUN_RECOVERY_FAILED", Map.of(
-                    "reason", "PROCESS_RESTARTED", "policy", "conservative_no_replay"));
+                    """, run.runId());
+            if ("CANCEL_REQUESTED".equals(run.status())) {
+                jdbc.update("""
+                        UPDATE agent_run SET status='CANCELLED', cancel_requested=1, retry_at=NULL,
+                               completed_at=CURRENT_TIMESTAMP(6), version=version+1
+                         WHERE run_id=? AND status='CANCEL_REQUESTED'
+                        """, run.runId());
+                appendEvent(run.runId(), "RUN_CANCELLED",
+                        Map.of("reason", "PROCESS_RESTARTED_AFTER_CANCEL_REQUEST"));
+            } else {
+                jdbc.update("""
+                        UPDATE agent_run SET status='FAILED', error_code='PROCESS_RESTARTED',
+                               error_message='Run interrupted by process restart', retry_at=NULL,
+                               completed_at=CURRENT_TIMESTAMP(6), recovery_count=recovery_count+1,
+                               version=version+1
+                         WHERE run_id=? AND status=?
+                        """, run.runId(), run.status());
+                appendEvent(run.runId(), "RUN_RECOVERY_FAILED", Map.of(
+                        "reason", "PROCESS_RESTARTED", "policy", "conservative_no_replay"));
+            }
         }
-        return runIds.size();
+        return runs.size();
     }
 
- 
     /**
      * Creates the retry Run and links it to its parent in one transaction.
      * A failed precondition cannot leave behind an orphan retry Run.
@@ -203,7 +214,7 @@ public class AgentRunLifecycleService {
         return attempt;
     }
 
-    private record RetryParent(String status, int attemptNo) {}
+    private record AbandonedRun(String runId, String status) {}\n    private record RetryParent(String status, int attemptNo) {}
     private record RunCheckpoint(String status, Instant deadlineAt) {}
 
     private void transitionLocked(String runId, AgentRunStatus from, AgentRunStatus to,
