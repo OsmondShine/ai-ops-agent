@@ -14,6 +14,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import jakarta.annotation.PreDestroy;
 import tools.jackson.databind.json.JsonMapper;
@@ -22,7 +23,7 @@ import tools.jackson.databind.json.JsonMapper;
 @ConditionalOnProperty(prefix="ops.agent.distributed", name="enabled", havingValue="true")
 public class AgentRunWorker {
     private static final Logger log=LoggerFactory.getLogger(AgentRunWorker.class);
-    private static final Duration LEASE_TTL=Duration.ofSeconds(30);
+    private final Duration leaseTtl;
     private static final String SYSTEM_PROMPT="""
             你是企业级智能运维诊断 Agent。你只能使用当前请求提供的只读运维工具收集事实。
             只能把工具返回作为实时事实；区分事实、假设和建议；不得声称已修复。
@@ -40,14 +41,15 @@ public class AgentRunWorker {
     });
 
     public AgentRunWorker(RedisWorkerLease redisLease,AgentRunLeaseService leaseService,
-                          AgentExecutionEngine engine,JdbcTemplate jdbc,JsonMapper json) {
-        this.redisLease=redisLease;this.leaseService=leaseService;this.engine=engine;this.jdbc=jdbc;this.json=json;
+                          AgentExecutionEngine engine,JdbcTemplate jdbc,JsonMapper json,
+                          @Value("${ops.agent.distributed.lease-ttl-seconds:30}") long leaseTtlSeconds) {
+        this.redisLease=redisLease;this.leaseService=leaseService;this.engine=engine;this.jdbc=jdbc;this.json=json;this.leaseTtl=Duration.ofSeconds(Math.max(5,leaseTtlSeconds));
     }
 
     @RabbitListener(queues=DistributedQueueConfiguration.QUEUE, concurrency="${ops.agent.distributed.worker-concurrency:2}")
     public void consume(String runId) {
         String owner=UUID.randomUUID().toString();
-        if(!redisLease.acquire(runId,owner,LEASE_TTL)) {
+        if(!redisLease.acquire(runId,owner,leaseTtl)) {
             Integer queued=jdbc.queryForObject("SELECT COUNT(*) FROM agent_run WHERE run_id=? AND status='QUEUED'",Integer.class,runId);
             if(queued!=null && queued==1) jdbc.update("""
                     UPDATE agent_outbox SET status='PENDING',
