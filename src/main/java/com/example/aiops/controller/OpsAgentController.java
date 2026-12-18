@@ -11,6 +11,8 @@ import java.time.Instant;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.beans.factory.annotation.Value;
 import com.example.aiops.persistence.AgentRunDetailResponse;
 import com.example.aiops.persistence.AgentRunQueryService;
 import com.example.aiops.persistence.AgentRunPageResponse;
@@ -36,16 +38,19 @@ public class OpsAgentController {
     private final OpsCallerContextProvider contextProvider;
     private final AgentRunSubmitService submitService;
     private final AgentProperties properties;
+    private final boolean distributedEnabled;
 
     public OpsAgentController(AgentExecutor agentExecutor,
                               AgentRunQueryService runQueryService,
                               OpsCallerContextProvider contextProvider,
-                              AgentRunSubmitService submitService, AgentProperties properties) {
+                              AgentRunSubmitService submitService, AgentProperties properties,
+                              @Value("${ops.agent.distributed.enabled:false}") boolean distributedEnabled) {
         this.agentExecutor = agentExecutor;
         this.runQueryService = runQueryService;
         this.contextProvider = contextProvider;
         this.submitService = submitService;
         this.properties = properties;
+        this.distributedEnabled = distributedEnabled;
     }
 
     @PostMapping(value = "/diagnose", consumes = MediaType.APPLICATION_JSON_VALUE,
@@ -75,6 +80,8 @@ public class OpsAgentController {
             produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Map<String, Object>> diagnoseAsync(@Valid @RequestBody AgentRequest request,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
+        if (!distributedEnabled) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                "Distributed execution is disabled; set AGENT_DISTRIBUTED_ENABLED=true");
         ToolExecutionContext caller = contextProvider.current();
         caller.requireService(request.serviceName());
         int lookback = request.lookbackMinutes() == null
