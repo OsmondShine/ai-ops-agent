@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
 public class DistributedRuntimeMetrics {
     private final JdbcTemplate jdbc;
     private final Counter started, succeeded, failed, retries, duplicateDeliveries, outboxPublished, outboxPublishFailed,
-            capacityDeferred, leaseLost, fenced;
+            capacityDeferred, leaseLost, fenced, cancelled, timedOut;
     private final AtomicInteger activeWorkers = new AtomicInteger();
     private final AtomicLong queued = new AtomicLong(), running = new AtomicLong(),
             retryWaiting = new AtomicLong(), pendingOutbox = new AtomicLong();
