@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
 @ConditionalOnProperty(prefix="ops.agent.distributed", name="enabled", havingValue="true")
 public class DistributedRuntimeMetrics {
     private final JdbcTemplate jdbc;
-    private final Counter started, succeeded, failed, retries, duplicateDeliveries,
+    private final Counter started, succeeded, failed, retries, duplicateDeliveries, outboxPublished, outboxPublishFailed,
             capacityDeferred, leaseLost, fenced;
     private final AtomicInteger activeWorkers = new AtomicInteger();
     private final AtomicLong queued = new AtomicLong(), running = new AtomicLong(),
@@ -27,6 +27,8 @@ public class DistributedRuntimeMetrics {
         retries = registry.counter("aiops.worker.retry.scheduled");
         duplicateDeliveries = registry.counter("aiops.worker.duplicate.delivery");
         capacityDeferred = registry.counter("aiops.worker.tenant.capacity.deferred");
+        outboxPublished = registry.counter("aiops.outbox.published");
+        outboxPublishFailed = registry.counter("aiops.outbox.publish.failed");
         leaseLost = registry.counter("aiops.worker.lease.lost");
         fenced = registry.counter("aiops.worker.fencing.rejected");
         registry.gauge("aiops.worker.active", activeWorkers);
@@ -36,6 +38,8 @@ public class DistributedRuntimeMetrics {
         registry.gauge("aiops.outbox.pending", pendingOutbox);
     }
 
+    public void outboxPublished() { outboxPublished.increment(); }
+    public void outboxPublishFailed() { outboxPublishFailed.increment(); }
     public void workerStarted() { activeWorkers.incrementAndGet(); started.increment(); }
     public void workerFinished() { activeWorkers.updateAndGet(v -> Math.max(0, v - 1)); }
     public void workerSucceeded() { succeeded.increment(); }
