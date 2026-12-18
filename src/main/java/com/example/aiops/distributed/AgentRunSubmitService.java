@@ -13,6 +13,9 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -20,7 +23,18 @@ import tools.jackson.databind.json.JsonMapper;
 public class AgentRunSubmitService {
     private final JdbcTemplate jdbc;
     private final JsonMapper json;
-    public AgentRunSubmitService(JdbcTemplate jdbc, JsonMapper json) { this.jdbc=jdbc; this.json=json; }
+    private final int defaultTenantConcurrency;
+    private final int maxQueuedPerTenant;
+    private final int maxQueuedGlobal;
+    public AgentRunSubmitService(JdbcTemplate jdbc, JsonMapper json,
+            @Value("${ops.agent.distributed.default-tenant-concurrency:2}") int defaultTenantConcurrency,
+            @Value("${ops.agent.distributed.max-queued-per-tenant:100}") int maxQueuedPerTenant,
+            @Value("${ops.agent.distributed.max-queued-global:5000}") int maxQueuedGlobal) {
+        this.jdbc=jdbc; this.json=json;
+        this.defaultTenantConcurrency=Math.max(1,defaultTenantConcurrency);
+        this.maxQueuedPerTenant=Math.max(1,maxQueuedPerTenant);
+        this.maxQueuedGlobal=Math.max(1,maxQueuedGlobal);
+    }
 
     @Transactional
     public Submission submit(ToolExecutionContext context, String serviceName, String question,
@@ -43,6 +57,7 @@ public class AgentRunSubmitService {
                     "Idempotency-Key was already used with a different request");
             if(!existing.getFirst().runId().equals(runId))return new Submission(existing.getFirst().runId(),true,true);
         }
+        enforceQueueCapacity(context.tenantId());
         Map<String,Object> request=Map.of("serviceName",serviceName,"question",question,
                 "lookbackMinutes",lookbackMinutes,"environment",context.environment());
         try {
@@ -73,6 +88,23 @@ public class AgentRunSubmitService {
         } catch (JacksonException ex) {
             throw new IllegalArgumentException("Cannot serialize queued Agent request",ex);
         }
+    }
+
+    private void enforceQueueCapacity(String tenantId) {
+        jdbc.update("""
+                INSERT INTO agent_tenant_runtime_limit(tenant_id,max_running,max_queued)
+                VALUES(?,?,?) ON DUPLICATE KEY UPDATE tenant_id=VALUES(tenant_id)
+                """,tenantId,defaultTenantConcurrency,maxQueuedPerTenant);
+        Integer tenantQueued=jdbc.queryForObject("""
+                SELECT COUNT(*) FROM agent_run WHERE tenant_id=? AND status IN ('QUEUED','RETRY_WAIT')
+                """,Integer.class,tenantId);
+        Integer globalQueued=jdbc.queryForObject("""
+                SELECT COUNT(*) FROM agent_run WHERE status IN ('QUEUED','RETRY_WAIT')
+                """,Integer.class);
+        if(tenantQueued!=null && tenantQueued>=maxQueuedPerTenant)
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,"Tenant task queue is full");
+        if(globalQueued!=null && globalQueued>=maxQueuedGlobal)
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"Agent task queue is full");
     }
 
     private String hash(String service,String question,int lookback,String environment) {
