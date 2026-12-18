@@ -288,6 +288,34 @@ class AgentPersistenceIntegrationTest {
                 .contains("RUN_RETRY_CREATED");
     }
 
+
+    @Test
+    void retryLimitIsEnforcedAcrossTheEntireAttemptChain() {
+        ToolExecutionContext caller = caller("tenant-a", "user-a");
+        String first = UUID.randomUUID().toString();
+        String second = UUID.randomUUID().toString();
+        String third = UUID.randomUUID().toString();
+        String fourth = UUID.randomUUID().toString();
+        persistenceService.createRun(first, caller, "Retry chain", Map.of());
+        persistenceService.failRun(first, "TransientFailure", "failed");
+
+        persistenceService.createRun(second, caller, "Retry chain", Map.of());
+        assertThat(lifecycleService.linkRetry(first, second, caller.tenantId(), caller.userId()))
+                .isEqualTo(2);
+        persistenceService.failRun(second, "TransientFailure", "failed");
+
+        persistenceService.createRun(third, caller, "Retry chain", Map.of());
+        assertThat(lifecycleService.linkRetry(second, third, caller.tenantId(), caller.userId()))
+                .isEqualTo(3);
+        persistenceService.failRun(third, "TransientFailure", "failed");
+
+        persistenceService.createRun(fourth, caller, "Retry chain", Map.of());
+        assertThatThrownBy(() -> lifecycleService.linkRetry(
+                third, fourth, caller.tenantId(), caller.userId()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Maximum retry attempts");
+    }
+
     private ToolExecutionContext caller(String tenantId, String userId) {
         return new ToolExecutionContext(
                 tenantId, userId, "test", Set.of("OPS_METRICS_READ"),
