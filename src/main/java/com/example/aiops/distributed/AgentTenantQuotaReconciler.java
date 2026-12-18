@@ -19,14 +19,14 @@ public class AgentTenantQuotaReconciler {
                 UPDATE agent_run
                    SET tenant_slot_acquired=0
                  WHERE tenant_slot_acquired=1
-                   AND status NOT IN ('RUNNING')
+                   AND status NOT IN ('RUNNING','CANCEL_REQUESTED')
                 """);
         jdbc.update("""
                 UPDATE agent_tenant_runtime_limit q
                 LEFT JOIN (
                     SELECT tenant_id,COUNT(*) AS active_count
                       FROM agent_run
-                     WHERE status='RUNNING' AND tenant_slot_acquired=1
+                     WHERE status IN ('RUNNING','CANCEL_REQUESTED') AND tenant_slot_acquired=1
                      GROUP BY tenant_id
                 ) active ON active.tenant_id=q.tenant_id
                    SET q.running_count=COALESCE(active.active_count,0)
