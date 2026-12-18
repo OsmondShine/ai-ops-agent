@@ -11,6 +11,7 @@
 - [Iteration 2 — 可控执行引擎](docs/architecture/iterations/ITERATION-2-CONTROLLED-EXECUTION.md)
 - [Iteration 3 — 生命周期与恢复](docs/architecture/iterations/ITERATION-3-LIFECYCLE-RECOVERY.md)
 - [Iteration 4 — 分布式 Worker](docs/architecture/iterations/ITERATION-4-DISTRIBUTED-WORKERS.md)
+- [Iteration 5 — 分布式可靠性与生产化治理](docs/architecture/iterations/ITERATION-5-DISTRIBUTED-RELIABILITY.md)
 - [安全治理与人工审批](docs/architecture/SECURITY-AND-APPROVAL.md)
 - [企业级 RAG 设计](docs/architecture/RAG-DESIGN.md)
 
@@ -313,13 +314,25 @@ export REDIS_PORT=6379
 
 默认 `AGENT_DISTRIBUTED_ENABLED=false`，不影响现有同步模式。启用后 Flyway 执行 V5，应用启动 Outbox Publisher、RabbitMQ Worker 和租约恢复调度器。详细状态机、消息语义和限制见 [Iteration 4 设计与实现](docs/architecture/iterations/ITERATION-4-DISTRIBUTED-WORKERS.md)。
 
-本轮已实现 Outbox 原子入队、RabbitMQ Publisher Confirm、重复投递幂等领取、Redis Lease、MySQL fencing token、租约续期和过期恢复。仍需完成真实 MySQL/RabbitMQ/Redis 的故障注入测试、DLQ、Worker 优雅 drain、可配置并发、公平调度和异步 Retry 持久化。
+本轮已实现 Outbox 原子入队、RabbitMQ Publisher Confirm、重复投递幂等领取、Redis Lease、MySQL fencing token、租约续期和过期恢复。Iteration 5 已补充真实 MySQL/RabbitMQ/Redis Testcontainers 验证、DLQ、Worker Drain、队列背压、租户配额、公平发布、持久化异步 Retry 和基础指标。
 
-## 12. 后续扩展
+## 12. Iteration 5：分布式可靠性与生产化治理
 
-1. 补齐 Iteration 4 的分布式集成测试与生产化治理。
-2. 建设企业级 RAG，将历史故障案例接入 Elasticsearch Hybrid Search / Vector Search。
-3. 增加审批服务，并使用 Micrometer / OpenTelemetry 关联 Agent Run、LLM Call、Tool Call 和外部 HTTP Span。
+Iteration 5 在独立分支实现 Outbox Dead Letter、RabbitMQ quorum queue/DLQ、持久化异步 Retry、Worker Graceful Drain、全局/租户队列背压、租户运行槽、公平 Outbox 批次、配额 Reconciler 和 Micrometer 指标。新增 MySQL、RabbitMQ、Redis Testcontainers 测试。
+
+本地启动分布式依赖：
+
+~~~bash
+docker compose -f local-dev/docker-compose.yml --profile distributed up -d redis rabbitmq
+~~~
+
+启用分布式模式前应用 Flyway V6 migration。详见 [Iteration 5 设计与实现](docs/architecture/iterations/ITERATION-5-DISTRIBUTED-RELIABILITY.md)。仍未完成 DLQ 人工 Replay API/RBAC、OpenTelemetry 全链路 Trace 和生产告警规则。
+
+## 13. 后续扩展
+
+1. Iteration 6：安全治理与人工审批。
+2. Iteration 7：企业级 RAG。
+3. Iteration 8：OpenTelemetry、质量评估、成本治理与运营反馈闭环。
 
 ## 13. 重要说明
 
