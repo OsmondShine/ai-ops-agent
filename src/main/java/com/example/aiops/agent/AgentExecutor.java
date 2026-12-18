@@ -188,7 +188,8 @@ public class AgentExecutor {
     }
 
     private String requestHash(String service, String question, int lookback, String environment) {
-        String canonical = service + "\n" + question + "\n" + lookback + "\n" + environment;
+        String canonical = service.length() + ":" + service + question.length() + ":" + question
+                + lookback + ":" + environment.length() + ":" + environment;
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                     .digest(canonical.getBytes(StandardCharsets.UTF_8)));
