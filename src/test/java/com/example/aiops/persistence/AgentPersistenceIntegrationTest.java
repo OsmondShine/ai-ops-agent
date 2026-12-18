@@ -7,6 +7,9 @@ import com.example.aiops.context.ToolExecutionContext;
 import com.example.aiops.distributed.AgentRunSubmitService;
 import com.example.aiops.distributed.AgentRunLeaseService;
 import com.example.aiops.distributed.AgentRunLeaseRecovery;
+import com.example.aiops.distributed.AgentDistributedRetryService;
+import com.example.aiops.distributed.AgentRunRetryScheduler;
+import com.example.aiops.distributed.AgentOutboxFailureService;
 import com.example.aiops.distributed.WorkerLeaseContext;
 import java.time.Duration;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -51,6 +54,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
         AgentRunLifecycleService.class,
         AgentRunSubmitService.class,
         AgentRunLeaseService.class,
+        AgentDistributedRetryService.class,
+        AgentOutboxFailureService.class,
         AgentPersistenceIntegrationTest.JacksonTestConfiguration.class
 })
 class AgentPersistenceIntegrationTest {
@@ -85,6 +90,12 @@ class AgentPersistenceIntegrationTest {
 
     @Autowired
     private AgentRunLeaseService leaseService;
+
+    @Autowired
+    private AgentDistributedRetryService retryService;
+
+    @Autowired
+    private AgentOutboxFailureService outboxFailureService;
 
     @Autowired
     private JdbcTemplate jdbc;
