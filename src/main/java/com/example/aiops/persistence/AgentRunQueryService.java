@@ -44,7 +44,7 @@ public class AgentRunQueryService {
         List<RunRow> runs = jdbcTemplate.query("""
                 SELECT run_id, agent_code, task_description, request_json, status,
                        current_step, max_steps, total_tokens, total_tool_calls,
-                       cancel_requested, retry_of_run_id, attempt_no, recovery_count, deadline_at,
+                       cancel_requested, retry_of_run_id, attempt_no, recovery_count, deadline_at, retry_at,
                        final_answer, error_code, error_message, version, created_at, started_at, completed_at, updated_at
                   FROM agent_run
                  WHERE run_id = ? AND tenant_id = ? AND user_id = ?
@@ -86,7 +86,7 @@ public class AgentRunQueryService {
                 run.runId(), run.agentCode(), run.taskDescription(), run.request(), run.status(),
                 run.currentStep(), run.maxSteps(), run.totalTokens(), run.totalToolCalls(),
                 run.cancelRequested(), run.retryOfRunId(), run.attemptNo(), run.recoveryCount(),
-                run.deadlineAt(), run.finalAnswer(), run.errorCode(), run.errorMessage(),
+                run.deadlineAt(), run.retryAt(), run.finalAnswer(), run.errorCode(), run.errorMessage(),
                 run.version(), run.createdAt(), run.startedAt(), run.completedAt(), run.updatedAt(),
                 steps.items(), steps.truncated(), messages.items(), messages.truncated(),
                 events.items(), events.truncated());
@@ -165,7 +165,7 @@ public class AgentRunQueryService {
                 rs.getString("retry_of_run_id"),
                 rs.getInt("attempt_no"),
                 rs.getInt("recovery_count"),
-                instant(rs, "deadline_at"),
+                instant(rs, "deadline_at"),\n                instant(rs, "retry_at"),
                 rs.getString("final_answer"),
                 rs.getString("error_code"),
                 rs.getString("error_message"),
@@ -229,7 +229,7 @@ public class AgentRunQueryService {
     private record RunRow(
             String runId, String agentCode, String taskDescription, JsonNode request, String status,
             int currentStep, int maxSteps, long totalTokens, int totalToolCalls, boolean cancelRequested,
-            String retryOfRunId, int attemptNo, int recoveryCount, Instant deadlineAt, String finalAnswer, String errorCode, String errorMessage, long version,
+            String retryOfRunId, int attemptNo, int recoveryCount, Instant deadlineAt, Instant retryAt, String finalAnswer, String errorCode, String errorMessage, long version,
             Instant createdAt, Instant startedAt, Instant completedAt, Instant updatedAt) {
     }
 
