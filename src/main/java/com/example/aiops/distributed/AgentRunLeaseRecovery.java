@@ -37,7 +37,7 @@ public class AgentRunLeaseRecovery {
             String runId=item.runId();
             if("CANCEL_REQUESTED".equals(item.status())){
                 int cancelled=jdbc.update("""
-                        UPDATE agent_run SET status='CANCELLED',lease_owner=NULL,lease_until=NULL,
+                        UPDATE agent_run SET status='CANCELLED',lease_owner=NULL,lease_until=NULL,heartbeat_at=NULL,
                                tenant_slot_acquired=0,completed_at=CURRENT_TIMESTAMP(6),
                                recovery_count=recovery_count+1,version=version+1
                          WHERE run_id=? AND status='CANCEL_REQUESTED' AND lease_until<=CURRENT_TIMESTAMP(6)
