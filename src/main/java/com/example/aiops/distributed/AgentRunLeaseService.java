@@ -51,7 +51,7 @@ public class AgentRunLeaseService {
         jdbc.update("""
                 UPDATE agent_run SET lease_owner=NULL, lease_until=NULL
                  WHERE run_id=? AND lease_owner=? AND fencing_token=?
-                   AND (lease_until>CURRENT_TIMESTAMP(6) OR status IN ('SUCCEEDED','FAILED','CANCELLED','TIMED_OUT'))
+                   AND status IN ('SUCCEEDED','FAILED','CANCELLED','TIMED_OUT')
                 """, runId, owner, token);
     }
 }
