@@ -160,16 +160,29 @@ public class AgentExecutor {
     }
 
     private boolean isTransientFailure(Throwable failure) {
-        if (failure instanceof InterruptedException || failure instanceof SecurityException
-                || failure instanceof IllegalArgumentException
-                || failure instanceof AgentRunAlreadySubmittedException) return false;
+        boolean providerInvocationFailure = false;
+        for (Throwable current = failure; current != null; current = current.getCause()) {
+            if (current instanceof com.example.aiops.agent.runtime.LlmInvocationException) {
+                providerInvocationFailure = true;
+            }
+            if (current instanceof InterruptedException || current instanceof SecurityException
+                    || current instanceof IllegalArgumentException
+                    || current instanceof com.example.aiops.persistence.RunCancelledException
+                    || current instanceof com.example.aiops.persistence.RunTimedOutException) {
+                return false;
+            }
+        }
+        if (!providerInvocationFailure) return false;
         for (Throwable current = failure; current != null; current = current.getCause()) {
             String name = current.getClass().getSimpleName().toLowerCase();
-            if (name.contains("sockettimeoutexception") || name.contains("timeoutexception") || name.contains("connectexception")
-                    || name.contains("resourceaccessexception") || name.contains("httpservererror")
-                    || name.contains("ratelimit") || name.contains("toomanyrequests") || name.contains("apitimeout")
+            if (name.contains("sockettimeoutexception") || name.contains("timeoutexception")
+                    || name.contains("connectexception") || name.contains("resourceaccessexception")
+                    || name.contains("httpservererror") || name.contains("ratelimit")
+                    || name.contains("toomanyrequests") || name.contains("apitimeout")
                     || name.contains("connectionexception") || name.contains("temporarilyunavailable")
-                    || name.contains("internalserverexception") || name.contains("serviceunavailable")) return true;
+                    || name.contains("internalserverexception") || name.contains("serviceunavailable")) {
+                return true;
+            }
         }
         return false;
     }
