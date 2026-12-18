@@ -1,6 +1,6 @@
 # Iteration 4 — 分布式执行引擎
 
-> 状态：核心链路已实现，分布式集成/故障注入测试与生产化治理仍待完成。  
+> 状态：核心链路已实现；基础设施集成测试与生产化治理已在 Iteration 5 补齐，剩余管理 API / RBAC / OTel 见 Iteration 5 文档。  
 > 分支：`feature/iteration-4-distributed-workers`  
 > 前置：Iteration 3 状态机、取消、重试、幂等和恢复策略。
 
