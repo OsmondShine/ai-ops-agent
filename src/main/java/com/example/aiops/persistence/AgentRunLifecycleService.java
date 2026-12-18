@@ -31,7 +31,7 @@ public class AgentRunLifecycleService {
                 (rs, n) -> rs.getString(1), runId, tenantId, userId);
         if (states.isEmpty()) throw new AgentRunNotFoundException(runId);
         AgentRunStatus current = AgentRunStatus.valueOf(states.getFirst());
-        if (current.terminal()) return false;
+        if (current.terminal() || current == AgentRunStatus.FAILED || current == AgentRunStatus.TIMED_OUT) return false;
         if (current == AgentRunStatus.CANCEL_REQUESTED) return true;
         AgentRunStatus target = current == AgentRunStatus.PENDING
                 ? AgentRunStatus.CANCELLED : AgentRunStatus.CANCEL_REQUESTED;
