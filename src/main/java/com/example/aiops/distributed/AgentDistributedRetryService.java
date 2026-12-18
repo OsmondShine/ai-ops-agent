@@ -45,7 +45,7 @@ public class AgentDistributedRetryService {
                        error_message='Worker execution failed',
                        completed_at=CURRENT_TIMESTAMP(6),tenant_slot_acquired=0,
                        lease_owner=NULL,lease_until=NULL,heartbeat_at=NULL,version=version+1
-                 WHERE run_id=? AND status='RUNNING' AND lease_owner=? AND fencing_token=?
+                 WHERE run_id=? AND status='RUNNING' AND tenant_slot_acquired=1 AND lease_owner=? AND fencing_token=?
                    AND lease_until>CURRENT_TIMESTAMP(6)
                    AND (deadline_at IS NULL OR deadline_at>CURRENT_TIMESTAMP(6))
                 """, errorCode, runId, owner, token);
@@ -55,7 +55,7 @@ public class AgentDistributedRetryService {
                            error_message='Run exceeded its deadline during Worker failure handling',
                            completed_at=CURRENT_TIMESTAMP(6),tenant_slot_acquired=0,
                            lease_owner=NULL,lease_until=NULL,heartbeat_at=NULL,version=version+1
-                     WHERE run_id=? AND status='RUNNING' AND lease_owner=? AND fencing_token=?
+                     WHERE run_id=? AND status='RUNNING' AND tenant_slot_acquired=1 AND lease_owner=? AND fencing_token=?
                        AND lease_until>CURRENT_TIMESTAMP(6) AND deadline_at<=CURRENT_TIMESTAMP(6)
                     """,runId,owner,token);
             if(timedOut==0) return false;
