@@ -124,7 +124,7 @@ public class AgentRunWorker {
             } else {
                 try {
                     boolean retryable=retryPolicy.isRetryable(ex);
-                    int retryNumber=jdbc.queryForObject("SELECT retry_count+1 FROM agent_run WHERE run_id=?",
+                    int retryNumber=jdbc.queryForObject("SELECT execution_retry_count+1 FROM agent_run WHERE run_id=?",
                             Integer.class,runId);
                     boolean scheduled=false;
                     if(retryable && retryNumber<=maxRetries) {
