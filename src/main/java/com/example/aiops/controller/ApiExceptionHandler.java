@@ -2,6 +2,7 @@ package com.example.aiops.controller;
 
 import com.example.aiops.persistence.AgentRunNotFoundException;
 import com.example.aiops.persistence.AgentRunConflictException;
+import com.example.aiops.persistence.AgentRunAlreadySubmittedException;
 import com.example.aiops.persistence.RunCancelledException;
 import com.example.aiops.persistence.RunTimedOutException;
 import com.example.aiops.tool.ToolExecutionException;
@@ -38,6 +39,12 @@ public class ApiExceptionHandler {
     ResponseEntity<Map<String, Object>> forbidden(SecurityException ex) {
         log.warn("Access denied: {}", ex.getMessage());
         return response(HttpStatus.FORBIDDEN, "ACCESS_DENIED", ex.getMessage());
+    }
+
+    @ExceptionHandler(AgentRunAlreadySubmittedException.class)
+    ResponseEntity<Map<String, Object>> duplicateSubmission(AgentRunAlreadySubmittedException ex) {
+        return response(HttpStatus.CONFLICT, "DUPLICATE_SUBMISSION",
+                "Request already has a Run: " + ex.runId());
     }
 
     @ExceptionHandler(AgentRunConflictException.class)
