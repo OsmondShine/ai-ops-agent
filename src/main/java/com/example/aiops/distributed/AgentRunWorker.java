@@ -30,7 +30,6 @@ public class AgentRunWorker {
             不得请求或执行 Shell、任意 SQL、任意 PromQL 或 Kubernetes 写操作。
             输出故障摘要、关键证据、可能根因、影响范围和下一步排查建议。
             """;
-    private final String owner=UUID.randomUUID().toString();
     private final RedisWorkerLease redisLease;
     private final AgentRunLeaseService leaseService;
     private final AgentExecutionEngine engine;
@@ -45,8 +44,9 @@ public class AgentRunWorker {
         this.redisLease=redisLease;this.leaseService=leaseService;this.engine=engine;this.jdbc=jdbc;this.json=json;
     }
 
-    @RabbitListener(queues=DistributedQueueConfiguration.QUEUE)
+    @RabbitListener(queues=DistributedQueueConfiguration.QUEUE, concurrency="${ops.agent.distributed.worker-concurrency:2}")
     public void consume(String runId) {
+        String owner=UUID.randomUUID().toString();
         if(!redisLease.acquire(runId,owner,LEASE_TTL)) {
             Integer queued=jdbc.queryForObject("SELECT COUNT(*) FROM agent_run WHERE run_id=? AND status='QUEUED'",Integer.class,runId);
             if(queued!=null && queued==1) jdbc.update("""
@@ -90,10 +90,17 @@ public class AgentRunWorker {
                            completed_at=CURRENT_TIMESTAMP(6),lease_owner=NULL,lease_until=NULL,version=version+1
                      WHERE run_id=? AND status='RUNNING' AND lease_owner=? AND fencing_token=?
                     """,ex.getClass().getSimpleName(),runId,owner,token);
-            if(failed==1) jdbc.update("""
-                    INSERT INTO agent_event(run_id,event_type,event_payload)
-                    VALUES(?,'RUN_FAILED',JSON_OBJECT('errorCode',?,'source','worker'))
-                    """,runId,ex.getClass().getSimpleName());
+            if(failed==1) {
+                jdbc.update("""
+                        UPDATE agent_step SET status='FAILED',error_code='WORKER_EXECUTION_FAILED',
+                               error_message='Worker execution failed',completed_at=CURRENT_TIMESTAMP(6)
+                         WHERE run_id=? AND status='RUNNING'
+                        """,runId);
+                jdbc.update("""
+                        INSERT INTO agent_event(run_id,event_type,event_payload)
+                        VALUES(?,'RUN_FAILED',JSON_OBJECT('errorCode',?,'source','worker'))
+                        """,runId,ex.getClass().getSimpleName());
+            }
         } finally {
             heartbeatTask.cancel(true);
             WorkerLeaseContext.clear();
