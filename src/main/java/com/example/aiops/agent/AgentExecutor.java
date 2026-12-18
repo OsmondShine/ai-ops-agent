@@ -10,6 +10,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import com.example.aiops.persistence.AgentRunAlreadySubmittedException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -49,7 +54,7 @@ public class AgentExecutor {
         return execute(request, null);
     }
 
-    public AgentResponse execute(AgentRequest request, String retryOfRunId) {
+    public AgentResponse execute(AgentRequest request, String retryOfRunId) {\n        return execute(request, retryOfRunId, null);\n    }\n\n    public AgentResponse execute(AgentRequest request, String retryOfRunId, String idempotencyKey) {
         ToolExecutionContext context = contextProvider.current();
         int lookback = request.lookbackMinutes() == null
                 ? properties.getDefaultLookbackMinutes() : request.lookbackMinutes();
