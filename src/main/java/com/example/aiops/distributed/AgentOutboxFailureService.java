@@ -33,6 +33,12 @@ public class AgentOutboxFailureService {
                      WHERE outbox_id=? AND status='PENDING'
                     """,attempts,errorCode,outboxId);
             jdbc.update("""
+                    UPDATE agent_run SET status='FAILED',error_code='OUTBOX_PUBLISH_EXHAUSTED',
+                           error_message='Task dispatch failed after bounded Outbox retries',
+                           completed_at=CURRENT_TIMESTAMP(6),version=version+1
+                     WHERE run_id=? AND status='QUEUED'
+                    """,row.aggregateId());
+            jdbc.update("""
                     INSERT INTO agent_event(run_id,event_type,event_payload)
                     VALUES(?,'OUTBOX_DEAD_LETTERED',JSON_OBJECT('outboxId',?,'attempts',?,'errorCode',?))
                     """,row.aggregateId(),outboxId,attempts,errorCode);
