@@ -1,6 +1,7 @@
 package com.example.aiops.agent;
 
 import com.example.aiops.agent.runtime.AgentExecutionEngine;
+import com.example.aiops.agent.runtime.AgentRetryBackoffScheduler;
 import com.example.aiops.config.properties.AgentProperties;
 import com.example.aiops.context.OpsCallerContextProvider;
 import com.example.aiops.context.ToolExecutionContext;
@@ -40,15 +41,18 @@ public class AgentExecutor {
     private final AgentProperties properties;
     private final AgentRunPersistenceService persistenceService;
     private final AgentRunLifecycleService lifecycleService;
+    private final AgentRetryBackoffScheduler retryBackoffScheduler;
 
     public AgentExecutor(AgentExecutionEngine executionEngine, OpsCallerContextProvider contextProvider,
                          AgentProperties properties, AgentRunPersistenceService persistenceService,
-                         AgentRunLifecycleService lifecycleService) {
+                         AgentRunLifecycleService lifecycleService,
+                         AgentRetryBackoffScheduler retryBackoffScheduler) {
         this.executionEngine = executionEngine;
         this.contextProvider = contextProvider;
         this.properties = properties;
         this.persistenceService = persistenceService;
         this.lifecycleService = lifecycleService;
+        this.retryBackoffScheduler = retryBackoffScheduler;
     }
 
     public AgentResponse execute(AgentRequest request) {
@@ -83,11 +87,14 @@ public class AgentExecutor {
                 log.warn("Transient Agent failure; scheduling bounded retry: runId={}, retry={}, delayMs={}, cause={}",
                         runId, retry + 1, delay, rootCause(ex).getClass().getSimpleName());
                 try {
-                    Thread.sleep(delay);
+                    retryBackoffScheduler.await(delay);
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
                     lifecycleService.completeRetryWait(runId);
                     throw new IllegalStateException("Interrupted during Agent retry backoff", interrupted);
+                } catch (RuntimeException schedulerFailure) {
+                    lifecycleService.completeRetryWait(runId);
+                    throw schedulerFailure;
                 }
                 parentRunId = runId;
             }
