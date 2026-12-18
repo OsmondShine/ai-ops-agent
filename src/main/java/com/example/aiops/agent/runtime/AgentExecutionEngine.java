@@ -134,7 +134,7 @@ public class AgentExecutionEngine {
                     continue;
                 }
 
-                String fingerprint = fingerprint(call.name(), call.argumentsJson());
+                String fingerprint = fingerprint(call.name(), arguments);
                 if (!fingerprints.add(fingerprint)) {
                     rejectCall(runId, messages, call, "Repeated identical tool call rejected");
                     continue;
@@ -264,13 +264,14 @@ public class AgentExecutionEngine {
         return Math.max(1, (chars + 3) / 4);
     }
 
-    private String fingerprint(String name, String args) {
+    private String fingerprint(String name, Map<String,Object> arguments) {
         try {
+            String canonical = jsonMapper.writeValueAsString(new java.util.TreeMap<>(arguments));
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(
-                    (name + "\n" + (args == null ? "{}" : args)).getBytes(StandardCharsets.UTF_8));
+                    (name + "\n" + canonical).getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(digest);
-        } catch (java.security.NoSuchAlgorithmException ex) {
-            throw new IllegalStateException("SHA-256 unavailable", ex);
+        } catch (JacksonException | java.security.NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("Cannot fingerprint tool arguments", ex);
         }
     }
 

@@ -162,25 +162,26 @@ AgentResponse
 
 当前使用 Spring AI ChatClient 单轮调用，并逐请求禁用 ToolCallingAdvisor 自动执行。AgentExecutionEngine 自主驱动 LLM ↔ Tool 循环，持久化 Assistant Tool Call、Tool Result、Tool Call ID、模型信息和 Token Usage。
 
-### 4.2 Runtime 2.0 目标可控执行链路
+### 4.2 Runtime 2.0 可控执行链路（Iteration 2 已实现）
 
 ~~~text
-AgentRuntime.start(request)
-  → RunManager.createRun()
-  → ExecutionEngine.loadState()
-  → LlmClient.call(messages, toolSchemas)
-  → persist assistant message + usage
-  → if final answer: persist result → SUCCEEDED
+AgentExecutor
+  → createRun
+  → AgentExecutionEngine.execute
+  → LlmClient.complete(messages)
+  → persist Assistant Message + Tool Calls + Token Usage
+  → if final answer: completeRun(SUCCEEDED)
   → if Tool Calls:
-       validate schema and Tool Name
-       permission / risk / budget / approval
-       ToolExecutor.execute()
-       persist Tool Step and ToolResult
-       append tool result message
-       loop to next LLM call
+       normalize Tool Call ID
+       exposed-tool allowlist + JSON argument validation
+       READ_ONLY / permission / resource-scope / budget checks
+       ToolExecutor.execute(toolName, arguments, context, toolCallId)
+       sanitize + persist Tool Result
+       append Tool Response Message
+       loop to next LLM request
 ~~~
 
-Runtime 必须掌握循环控制权，检查最大迭代次数、工具调用数、总耗时、Token 预算、取消信号和审批状态。
+AgentExecutionEngine 当前掌握同步循环控制权，检查最大迭代次数、工具调用数、总耗时、Token 预算和消息/参数/结果大小。取消与审批仍属于后续迭代。
 
 ## 5. 核心领域对象与状态
 
@@ -262,7 +263,7 @@ com.example.aiops
 
 ### 6.2 当前基线的已知限制
 
-- AgentExecutor 直接通过 Spring AI ChatClient 执行同步调用，自动 Tool Calling 循环由 Spring AI 管理。
+- AgentExecutor 已委托 AgentExecutionEngine；SpringAiLlmClient 逐轮调用 ChatClient，并禁用 ToolCallingAdvisor 自动执行。
 - Iteration 2 已持久化 Assistant Tool Call / Tool Result、Tool Call ID、模型元信息和 Token Usage；Provider 特有的多模态/Reasoning opaque payload 尚未纳入通用持久化协议。
 - Run 持久化用于任务追踪和查询，不等同于可恢复的持久化执行引擎。
 - LocalOpsCallerContextProvider 仅在非 production Profile 下启用；生产身份上下文应由认证体系提供，部署前必须验证对应 Provider 配置。
