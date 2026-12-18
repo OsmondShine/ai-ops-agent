@@ -65,7 +65,12 @@ public class AgentExecutionEngine {
 
     public String execute(String runId, ToolExecutionContext context, String systemPrompt,
                           String userPrompt, Instant startedAt) {
-        Instant deadline = startedAt.plusSeconds(properties.getMaxExecutionSeconds());
+        return execute(runId, context, systemPrompt, userPrompt, startedAt,
+                startedAt.plusSeconds(properties.getMaxExecutionSeconds()));
+    }
+
+    public String execute(String runId, ToolExecutionContext context, String systemPrompt,
+                          String userPrompt, Instant startedAt, Instant deadline) {
         List<AgentMessage> messages = new ArrayList<>();
         messages.add(AgentMessage.system(systemPrompt));
         messages.add(AgentMessage.user(userPrompt));
