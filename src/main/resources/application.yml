@@ -4,6 +4,15 @@ server:
 spring:
   application:
     name: ai-ops-agent
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
   datasource:
     url: ${DB_URL:jdbc:mysql://localhost:3306/ai_ops_agent?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC}
     username: ${DB_USERNAME:root}
@@ -64,6 +73,11 @@ ops:
     max-automatic-retries: 2
     retry-initial-delay-millis: 500
     retry-max-delay-millis: 4000
+    distributed:
+      enabled: ${AGENT_DISTRIBUTED_ENABLED:true}
+      outbox-poll-millis: ${AGENT_OUTBOX_POLL_MILLIS:500}
+      lease-ttl-seconds: ${AGENT_LEASE_TTL_SECONDS:30}
+      recovery-poll-millis: ${AGENT_RECOVERY_POLL_MILLIS:5000}
   prometheus:
     base-url: ${PROMETHEUS_URL:http://localhost:9090}
     service-label: ${PROMETHEUS_SERVICE_LABEL:application}
