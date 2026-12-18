@@ -286,13 +286,41 @@ curl -X POST http://localhost:8080/api/ops/agent/<taskId>/retry \
 
 Run 列表只返回当前调用者的任务，size 最大 100。Cancel 是协作式取消，不保证立即终止已发出的外部 HTTP 请求。自动 Retry 仅针对明确分类的瞬时模型网关异常，默认最多两次，退避由本地有界调度器触发，但 HTTP 请求仍同步等待结果；它不是可跨进程恢复的后台 Worker。
 
-## 11. 后续扩展
+## 11. Iteration 4：分布式异步执行
 
-1. Iteration 1/2/3 已实现：持久化、Java 控制执行循环、生命周期、取消、Deadline、Attempt Retry、幂等、分页和保守恢复。
-2. Iteration 4：引入 MQ、Worker、Outbox、Redis Lease 和 fencing token，实现多实例分布式执行。
-3. 建设企业级 RAG，将历史故障案例接入 Elasticsearch Hybrid Search / Vector Search。
-4. 增加审批服务，并使用 Micrometer / OpenTelemetry 关联 Agent Run、LLM Call、Tool Call 和外部 HTTP Span。
+Iteration 4 新增异步入口，原同步入口保留兼容：
 
-## 11. 重要说明
+```bash
+curl -X POST http://localhost:8080/api/ops/agent/diagnose/async \
+  -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: diagnose-gateway-async-001' \
+  -d '{"serviceName":"gateway","question":"分析最近半小时错误率和延迟","lookbackMinutes":30}'
+```
+
+返回 HTTP 202 和 `taskId`，之后通过 `GET /api/ops/agent/{taskId}` 轮询任务状态。
+
+启用分布式模式前，准备 MySQL 8.0+、RabbitMQ 和 Redis，并设置：
+
+```bash
+export AGENT_DISTRIBUTED_ENABLED=true
+export RABBITMQ_HOST=localhost
+export RABBITMQ_PORT=5672
+export RABBITMQ_USERNAME=aiops
+export RABBITMQ_PASSWORD='替换为安全密码'
+export REDIS_HOST=localhost
+export REDIS_PORT=6379
+```
+
+默认 `AGENT_DISTRIBUTED_ENABLED=false`，不影响现有同步模式。启用后 Flyway 执行 V5，应用启动 Outbox Publisher、RabbitMQ Worker 和租约恢复调度器。详细状态机、消息语义和限制见 [Iteration 4 设计与实现](docs/architecture/iterations/ITERATION-4-DISTRIBUTED-WORKERS.md)。
+
+本轮已实现 Outbox 原子入队、RabbitMQ Publisher Confirm、重复投递幂等领取、Redis Lease、MySQL fencing token、租约续期和过期恢复。仍需完成真实 MySQL/RabbitMQ/Redis 的故障注入测试、DLQ、Worker 优雅 drain、可配置并发、公平调度和异步 Retry 持久化。
+
+## 12. 后续扩展
+
+1. 补齐 Iteration 4 的分布式集成测试与生产化治理。
+2. 建设企业级 RAG，将历史故障案例接入 Elasticsearch Hybrid Search / Vector Search。
+3. 增加审批服务，并使用 Micrometer / OpenTelemetry 关联 Agent Run、LLM Call、Tool Call 和外部 HTTP Span。
+
+## 13. 重要说明
 
 本代码是可扩展的工程起点，不是生产就绪的自动运维系统。它实现了只读工具、执行前权限检查、工具超时、Java 控制的 Tool Calling 循环，以及 Iteration 1/2 的 MySQL 任务/步骤/消息/事件/Tool Call 协议持久化；尚未实现审批执行、RAG、分布式限流、OAuth2 登录和生产级审计治理。Iteration 4 分布式执行目前属于核心链路实现阶段，仍需真实基础设施故障注入测试和生产化治理；不支持 Step 级断点续跑。请先在测试环境接入真实的 Prometheus、Elasticsearch 和 Kubernetes，再考虑扩展写操作。
