@@ -342,6 +342,13 @@ class AgentPersistenceIntegrationTest {
         AgentRunPageResponse page = queryService.listRuns("tenant-a", "user-a", null, 0, 10);
         assertThat(page.totalElements()).isEqualTo(1);
         assertThat(page.items()).singleElement().satisfies(item -> assertThat(item.runId()).isEqualTo(firstId));
+
+        ToolExecutionContext otherTenant = caller("tenant-b", "user-a");
+        String otherTenantRunId = UUID.randomUUID().toString();
+        var isolated = persistenceService.createRunIdempotent(otherTenantRunId, otherTenant,
+                "Check latency", request, key, "a".repeat(64), Instant.now().plusSeconds(60));
+        assertThat(isolated.runId()).isEqualTo(otherTenantRunId);
+        assertThat(queryService.listRuns("tenant-b", "user-a", null, 0, 10).totalElements()).isEqualTo(1);
     }
 
     @Test
