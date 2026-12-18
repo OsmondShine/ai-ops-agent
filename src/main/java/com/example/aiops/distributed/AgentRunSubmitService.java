@@ -95,13 +95,14 @@ public class AgentRunSubmitService {
                 INSERT INTO agent_tenant_runtime_limit(tenant_id,max_running,max_queued)
                 VALUES(?,?,?) ON DUPLICATE KEY UPDATE tenant_id=VALUES(tenant_id)
                 """,tenantId,defaultTenantConcurrency,maxQueuedPerTenant);
+        Integer maxAllowed=jdbc.queryForObject("SELECT max_queued FROM agent_tenant_runtime_limit WHERE tenant_id=? FOR UPDATE",Integer.class,tenantId);
         Integer tenantQueued=jdbc.queryForObject("""
                 SELECT COUNT(*) FROM agent_run WHERE tenant_id=? AND status IN ('QUEUED','RETRY_WAIT')
                 """,Integer.class,tenantId);
         Integer globalQueued=jdbc.queryForObject("""
                 SELECT COUNT(*) FROM agent_run WHERE status IN ('QUEUED','RETRY_WAIT')
                 """,Integer.class);
-        if(tenantQueued!=null && tenantQueued>=maxQueuedPerTenant)
+        if(tenantQueued!=null && tenantQueued>=maxAllowed)
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,"Tenant task queue is full");
         if(globalQueued!=null && globalQueued>=maxQueuedGlobal)
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"Agent task queue is full");
