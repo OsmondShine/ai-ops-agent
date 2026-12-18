@@ -1,20 +1,21 @@
 package com.example.aiops.agent;
+
 import com.example.aiops.agent.runtime.AgentExecutionEngine;
 import com.example.aiops.config.properties.AgentProperties;
 import com.example.aiops.context.OpsCallerContextProvider;
 import com.example.aiops.context.ToolExecutionContext;
-import com.example.aiops.persistence.AgentRunPersistenceService;
+import com.example.aiops.persistence.AgentRunAlreadySubmittedException;
 import com.example.aiops.persistence.AgentRunLifecycleService;
+import com.example.aiops.persistence.AgentRunPersistenceService;
 import com.example.aiops.util.OpsLogContext;
-import java.time.Duration;
-import java.time.Instant;
-import java.util.Map;
-import java.util.UUID;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.HexFormat;
-import com.example.aiops.persistence.AgentRunAlreadySubmittedException;
+import java.util.Map;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -51,19 +52,48 @@ public class AgentExecutor {
     }
 
     public AgentResponse execute(AgentRequest request) {
-        return execute(request, null);
+        return execute(request, null, null);
     }
 
-    public AgentResponse execute(AgentRequest request, String retryOfRunId) {\n        return execute(request, retryOfRunId, null);\n    }\n\n    public AgentResponse execute(AgentRequest request, String retryOfRunId, String idempotencyKey) {
+    public AgentResponse execute(AgentRequest request, String retryOfRunId) {
+        return execute(request, retryOfRunId, null);
+    }
+
+    /** Bounded synchronous retry policy. Every retry is a new durable Run Attempt. */
+    public AgentResponse execute(AgentRequest request, String retryOfRunId, String idempotencyKey) {
+        String parentRunId = retryOfRunId;
+        for (int retry = 0; ; retry++) {
+            String runId = UUID.randomUUID().toString();
+            try {
+                return executeAttempt(request, parentRunId, retry == 0 ? idempotencyKey : null, runId);
+            } catch (RuntimeException ex) {
+                if (retry >= properties.getMaxAutomaticRetries() || !isTransientFailure(ex)) throw ex;
+                long delay = retryDelayMillis(retry);
+                lifecycleService.scheduleRetryWait(runId, delay);
+                log.warn("Transient Agent failure; scheduling bounded retry: runId={}, retry={}, delayMs={}, cause={}",
+                        runId, retry + 1, delay, rootCause(ex).getClass().getSimpleName());
+                try {
+                    Thread.sleep(delay);
+                } catch (InterruptedException interrupted) {
+                    lifecycleService.completeRetryWait(runId);
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("Interrupted during Agent retry backoff", interrupted);
+                }
+                lifecycleService.completeRetryWait(runId);
+                parentRunId = runId;
+            }
+        }
+    }
+
+    private AgentResponse executeAttempt(AgentRequest request, String retryOfRunId,
+                                         String idempotencyKey, String taskId) {
         ToolExecutionContext context = contextProvider.current();
         int lookback = request.lookbackMinutes() == null
                 ? properties.getDefaultLookbackMinutes() : request.lookbackMinutes();
         if (lookback < 1 || lookback > properties.getMaxLookbackMinutes()) {
             throw new IllegalArgumentException("lookbackMinutes out of allowed range");
         }
-        context = context.withMaxLookbackMinutes(lookback);
-        String taskId = UUID.randomUUID().toString();
-        context = context.withTaskId(taskId);
+        context = context.withMaxLookbackMinutes(lookback).withTaskId(taskId);
         Instant createdAt = Instant.now();
         OpsLogContext.bind(context);
         String userPrompt = """
@@ -83,7 +113,14 @@ public class AgentExecutor {
                 "lookbackMinutes", lookback, "environment", context.environment());
         boolean runCreated = false;
         try {
-            persistenceService.createRun(taskId, context, request.question(), requestSnapshot);
+            if (idempotencyKey == null || idempotencyKey.isBlank()) {
+                persistenceService.createRun(taskId, context, request.question(), requestSnapshot);
+            } else {
+                String hash = requestHash(request.serviceName(), request.question(), lookback, context.environment());
+                AgentRunPersistenceService.RunSubmission submission = persistenceService.createRunIdempotent(
+                        taskId, context, request.question(), requestSnapshot, idempotencyKey, hash);
+                if (!submission.runId().equals(taskId)) throw new AgentRunAlreadySubmittedException(submission.runId());
+            }
             runCreated = true;
             persistenceService.setRunDeadline(taskId, createdAt.plusSeconds(properties.getMaxExecutionSeconds()));
             if (retryOfRunId != null) {
@@ -96,15 +133,51 @@ public class AgentExecutor {
             return new AgentResponse(taskId, request.serviceName(), context.environment(),
                     lookback, answer, createdAt);
         } catch (RuntimeException ex) {
-            if (runCreated) {
-                persistenceService.failRun(taskId, ex.getClass().getSimpleName(), "Agent execution failed");
-            }
+            if (runCreated) persistenceService.failRun(taskId, ex.getClass().getSimpleName(), "Agent execution failed");
             log.error("Diagnose failed: taskId={}, service={}, elapsedMs={}, reason={}",
                     taskId, request.serviceName(), Duration.between(createdAt, Instant.now()).toMillis(),
                     ex.getClass().getSimpleName(), ex);
             throw ex;
         } finally {
             OpsLogContext.clear();
+        }
+    }
+
+    private boolean isTransientFailure(Throwable failure) {
+        if (failure instanceof InterruptedException || failure instanceof SecurityException
+                || failure instanceof IllegalArgumentException
+                || failure instanceof AgentRunAlreadySubmittedException) return false;
+        for (Throwable current = failure; current != null; current = current.getCause()) {
+            String name = current.getClass().getSimpleName().toLowerCase();
+            if (name.contains("sockettimeoutexception") || name.contains("connectexception")
+                    || name.contains("resourceaccessexception") || name.contains("httpservererror")
+                    || name.contains("ratelimit") || name.contains("apitimeout")
+                    || name.contains("connectionexception") || name.contains("temporarilyunavailable")) return true;
+        }
+        return false;
+    }
+
+    private long retryDelayMillis(int retryIndex) {
+        long initial = Math.max(1, properties.getRetryInitialDelayMillis());
+        long maximum = Math.max(initial, properties.getRetryMaxDelayMillis());
+        int shift = Math.min(retryIndex, 20);
+        long scaled = initial > (Long.MAX_VALUE >> shift) ? Long.MAX_VALUE : initial << shift;
+        return Math.min(scaled, maximum);
+    }
+
+    private Throwable rootCause(Throwable failure) {
+        Throwable current = failure;
+        while (current.getCause() != null && current.getCause() != current) current = current.getCause();
+        return current;
+    }
+
+    private String requestHash(String service, String question, int lookback, String environment) {
+        String canonical = service + "\n" + question + "\n" + lookback + "\n" + environment;
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(canonical.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 is unavailable", ex);
         }
     }
 }
