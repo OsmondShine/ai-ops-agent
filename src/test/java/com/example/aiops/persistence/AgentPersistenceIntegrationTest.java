@@ -435,7 +435,7 @@ class AgentPersistenceIntegrationTest {
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void retryRunCreationAndLineageAreAtomic() {
-        ToolExecutionContext caller = caller("tenant-a", "user-a");
+        ToolExecutionContext caller = caller("tenant-atomic-test", "user-atomic");
         String failedId = UUID.randomUUID().toString();
         String retryId = UUID.randomUUID().toString();
         persistenceService.createRun(failedId, caller, "Atomic retry", Map.of());
@@ -464,6 +464,8 @@ class AgentPersistenceIntegrationTest {
                 .isInstanceOf(AgentRunConflictException.class);
         assertThatThrownBy(() -> queryService.getRunDetail(orphanCandidate, caller.tenantId(), caller.userId()))
                 .isInstanceOf(AgentRunNotFoundException.class);
+        persistenceService.failRun(retryId, "TEST_CLEANUP", "test cleanup");
+        persistenceService.failRun(invalidParent, "TEST_CLEANUP", "test cleanup");
     }
 
     @Test
