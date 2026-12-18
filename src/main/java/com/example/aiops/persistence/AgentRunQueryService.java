@@ -138,7 +138,8 @@ public class AgentRunQueryService {
                 rs.getString("retry_of_run_id"), instant(rs, "created_at"), instant(rs, "started_at"),
                 instant(rs, "completed_at"), rs.getString("error_code"));
     }
-\n    private <T> BoundedResult<T> queryBounded(
+
+    private <T> BoundedResult<T> queryBounded(
             String sql, RowMapper<T> mapper, String runId, int limit) {
         List<T> rows = jdbcTemplate.query(sql, mapper, runId, limit + 1);
         boolean truncated = rows.size() > limit;
