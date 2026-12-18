@@ -1,6 +1,6 @@
 # Iteration 3 — Run 生命周期、取消、重试与恢复
 
-> 状态：实施中（单实例生命周期基础能力）。
+> 状态：基础生命周期能力已实现；自动重试/退避和列表分页仍待补齐。
 
 ## 1. 范围与架构边界
 
@@ -30,9 +30,18 @@ Run Deadline 在 Runtime 检查点执行，进入 TIMED_OUT 并记录事件。LL
 
 ## 5. 重试策略
 
-重试必须创建新的 Run Attempt 并保留原 Run 轨迹，不能将 FAILED/TIMED_OUT 原地重置为 RUNNING。只读诊断允许显式人工重试；自动重试仅针对已分类的瞬时故障，并受退避、次数和总 Deadline 限制。Iteration 3 后续实现需补充 retry API 与 attempt 链接。
+- `POST /api/ops/agent/{taskId}/retry` 仅允许所有者重试 FAILED/TIMED_OUT Run。
+- 每次重试创建新 Run，不原地复活旧 Run；通过 `retry_of_run_id` 和 `attempt_no` 保留 Attempt 链。
+- 当前最多允许 3 次 Attempt（含首次执行），仅面向只读诊断；权限/参数/策略拒绝不应自动重试。
+- 当前提供显式人工重试，不提供自动异常分类、指数退避或后台 RETRY_WAIT 调度；后续补充。
 
-## 6. 验收关注点
+## 6. 已实现 API
+
+- `POST /api/ops/agent/{taskId}/cancel`
+- `POST /api/ops/agent/{taskId}/retry`
+- `GET /api/ops/agent/{taskId}`：详情包含 `retryOfRunId`、`attemptNo`、`recoveryCount`、`deadlineAt`。
+
+## 7. 验收关注点
 
 - 非法状态迁移和终态不可逆。
 - Cancel/Complete 竞争时最多一个终态成功。
