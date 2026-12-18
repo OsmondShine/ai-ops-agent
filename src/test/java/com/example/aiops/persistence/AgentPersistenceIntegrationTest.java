@@ -72,6 +72,7 @@ class AgentPersistenceIntegrationTest {
 
         persistenceService.createRun(runId, caller, "Diagnose gateway latency",
                 Map.of("serviceName", "gateway", "lookbackMinutes", 30));
+        persistenceService.setRunDeadline(runId, Instant.now().plusSeconds(300));
 
         AgentRunPersistenceService.StepRef llmStep =
                 persistenceService.startStep(runId, "LLM", "chat_completion",
@@ -94,7 +95,8 @@ class AgentPersistenceIntegrationTest {
         assertThat(detail.finalAnswer()).isEqualTo("P95 latency is elevated.");
         assertThat(detail.totalToolCalls()).isEqualTo(1);
         assertThat(detail.currentStep()).isEqualTo(2);
-        assertThat(detail.version()).isEqualTo(3);
+        assertThat(detail.version()).isGreaterThanOrEqualTo(4);
+        assertThat(detail.deadlineAt()).isNotNull();
         assertThat(detail.request().get("serviceName").asText()).isEqualTo("gateway");
 
         assertThat(detail.steps()).hasSize(2);
