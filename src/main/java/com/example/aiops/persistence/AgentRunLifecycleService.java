@@ -136,7 +136,7 @@ public class AgentRunLifecycleService {
             persistence.createRun(retryRunId, caller, description, request);
         } else {
             AgentRunPersistenceService.RunSubmission submission = persistence.createRunIdempotent(
-                    retryRunId, caller, description, request, idempotencyKey, requestHash);
+                    retryRunId, caller, description, request, idempotencyKey, requestHash, deadline);
             if (!submission.runId().equals(retryRunId)) {
                 throw new AgentRunAlreadySubmittedException(submission.runId());
             }
