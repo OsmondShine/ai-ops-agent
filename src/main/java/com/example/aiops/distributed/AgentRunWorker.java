@@ -63,7 +63,7 @@ public class AgentRunWorker {
         this.retryMaxMillis=Math.max(this.retryInitialMillis,retryMaxMillis);
     }
 
-    @RabbitListener(queues=DistributedQueueConfiguration.QUEUE, concurrency="${ops.agent.distributed.worker-concurrency:2}")
+    @RabbitListener(queues=DistributedQueueConfiguration.QUEUE, concurrency="${ops.agent.distributed.worker-concurrency:2}-${ops.agent.distributed.worker-max-concurrency:8}")
     public void consume(String runId) {
         if (drain.isDraining()) {
             deferQueuedOutbox(runId, 5);
