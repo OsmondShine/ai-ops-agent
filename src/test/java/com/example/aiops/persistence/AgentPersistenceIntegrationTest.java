@@ -610,6 +610,8 @@ class AgentPersistenceIntegrationTest {
                 .isEqualTo("QUEUED");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM agent_outbox WHERE aggregate_id=? AND status='PENDING'",
                 Integer.class, runId)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM agent_message WHERE run_id=? AND role='USER'",
+                Integer.class, runId)).isEqualTo(1);
 
         String oldOwner = "worker-old";
         Long oldToken = leaseService.claim(runId, oldOwner, Duration.ofSeconds(30));
