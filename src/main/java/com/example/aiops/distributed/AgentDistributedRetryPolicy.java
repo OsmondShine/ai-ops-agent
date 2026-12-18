@@ -5,6 +5,7 @@ import java.net.ConnectException;
 import java.net.SocketTimeoutException;
 import java.util.concurrent.TimeoutException;
 import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.stereotype.Component;
 
 /** Retries only failures known to originate in a transient LLM provider call. */
@@ -16,7 +17,8 @@ public class AgentDistributedRetryPolicy {
             if (cause instanceof InterruptedException || cause instanceof SecurityException
                     || cause instanceof IllegalArgumentException) return false;
             if (cause instanceof SocketTimeoutException || cause instanceof ConnectException
-                    || cause instanceof TimeoutException || cause instanceof ResourceAccessException) return true;
+                    || cause instanceof TimeoutException || cause instanceof ResourceAccessException
+                    || cause instanceof HttpServerErrorException) return true;
             String type = cause.getClass().getSimpleName().toLowerCase();
             String message = String.valueOf(cause.getMessage()).toLowerCase();
             if (type.contains("ratelimit") || type.contains("toomanyrequests")
