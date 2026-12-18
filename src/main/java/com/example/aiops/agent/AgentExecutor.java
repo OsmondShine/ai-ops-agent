@@ -113,18 +113,21 @@ public class AgentExecutor {
                 "lookbackMinutes", lookback, "environment", context.environment());
         boolean runCreated = false;
         try {
-            if (idempotencyKey == null || idempotencyKey.isBlank()) {
-                persistenceService.createRun(taskId, context, request.question(), requestSnapshot);
-            } else {
-                String hash = requestHash(request.serviceName(), request.question(), lookback, context.environment());
-                AgentRunPersistenceService.RunSubmission submission = persistenceService.createRunIdempotent(
-                        taskId, context, request.question(), requestSnapshot, idempotencyKey, hash);
-                if (!submission.runId().equals(taskId)) throw new AgentRunAlreadySubmittedException(submission.runId());
-            }
-            runCreated = true;
-            persistenceService.setRunDeadline(taskId, createdAt.plusSeconds(properties.getMaxExecutionSeconds()));
+            Instant deadline = createdAt.plusSeconds(properties.getMaxExecutionSeconds());
+            String hash = requestHash(request.serviceName(), request.question(), lookback, context.environment());
             if (retryOfRunId != null) {
-                lifecycleService.linkRetry(retryOfRunId, taskId, context.tenantId(), context.userId());
+                lifecycleService.createRetryRun(taskId, retryOfRunId, context, request.question(),
+                        requestSnapshot, deadline, idempotencyKey, hash);
+                runCreated = true;
+            } else if (idempotencyKey == null || idempotencyKey.isBlank()) {
+                persistenceService.createRun(taskId, context, request.question(), requestSnapshot);
+                runCreated = true;
+                persistenceService.setRunDeadline(taskId, deadline);
+            } else {
+                AgentRunPersistenceService.RunSubmission submission = persistenceService.createRunIdempotent(
+                        taskId, context, request.question(), requestSnapshot, idempotencyKey, hash, deadline);
+                if (!submission.runId().equals(taskId)) throw new AgentRunAlreadySubmittedException(submission.runId());
+                runCreated = true;
             }
             String answer = executionEngine.execute(taskId, context, SYSTEM_PROMPT, userPrompt, createdAt);
             log.info("Diagnose completed: taskId={}, service={}, elapsedMs={}, answerChars={}",
