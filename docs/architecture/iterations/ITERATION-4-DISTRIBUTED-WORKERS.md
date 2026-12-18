@@ -125,5 +125,5 @@ At-least-once delivery is intentional. Exactly-once execution is not claimed. Fe
 - [x] Expired RUNNING lease recovery and re-dispatch.
 - [x] Expired cancellation lease convergence.
 - [x] Async submit API and caller-scoped idempotency.
-- [ ] Real infrastructure integration/fault-injection tests.
+- [x] MySQL 8 integration tests: atomic Run + Outbox enqueue, caller-scoped idempotency, stale-token rejection, expired-lease recovery and Outbox redrive.\n- [ ] RabbitMQ/Redis real-infrastructure integration and fault-injection tests.
 - [ ] DLQ, graceful drain, configurable concurrency and durable async retries.
