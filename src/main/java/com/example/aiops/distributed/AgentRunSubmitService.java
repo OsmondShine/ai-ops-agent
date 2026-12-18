@@ -3,6 +3,11 @@ package com.example.aiops.distributed;
 import com.example.aiops.context.ToolExecutionContext;
 import java.time.Instant;
 import java.sql.Timestamp;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -18,9 +23,26 @@ public class AgentRunSubmitService {
     public AgentRunSubmitService(JdbcTemplate jdbc, JsonMapper json) { this.jdbc=jdbc; this.json=json; }
 
     @Transactional
-    public String submit(ToolExecutionContext context, String serviceName, String question,
-                         int lookbackMinutes, Instant deadline) {
+    public Submission submit(ToolExecutionContext context, String serviceName, String question,
+                         int lookbackMinutes, Instant deadline, String idempotencyKey) {
         String runId=UUID.randomUUID().toString();
+        String fingerprint=hash(serviceName,question,lookbackMinutes,context.environment());
+        if(idempotencyKey!=null&&!idempotencyKey.isBlank()){
+            if(idempotencyKey.length()>128)throw new IllegalArgumentException("Idempotency-Key must contain 1-128 characters");
+            jdbc.update("""
+                    INSERT INTO agent_request_idempotency(tenant_id,user_id,idempotency_key,request_hash,run_id)
+                    VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE idempotency_key=VALUES(idempotency_key)
+                    """,context.tenantId(),context.userId(),idempotencyKey,fingerprint,runId);
+            List<Submission> existing=jdbc.query("""
+                    SELECT run_id,request_hash FROM agent_request_idempotency
+                     WHERE tenant_id=? AND user_id=? AND idempotency_key=? FOR UPDATE
+                    """,(rs,n)->new Submission(rs.getString("run_id"),fingerprint.equals(rs.getString("request_hash"))),
+                    context.tenantId(),context.userId(),idempotencyKey);
+            if(existing.isEmpty())throw new IllegalStateException("Idempotency reservation failed");
+            if(!existing.getFirst().sameRequest())throw new com.example.aiops.persistence.AgentRunConflictException(
+                    "Idempotency-Key was already used with a different request");
+            if(!existing.getFirst().runId().equals(runId))return existing.getFirst();
+        }
         Map<String,Object> request=Map.of("serviceName",serviceName,"question",question,
                 "lookbackMinutes",lookbackMinutes,"environment",context.environment());
         try {
@@ -38,9 +60,18 @@ public class AgentRunSubmitService {
                     INSERT INTO agent_outbox(outbox_id,aggregate_id,event_type,payload)
                     VALUES(?,?, 'AGENT_RUN_QUEUED', JSON_OBJECT('runId',?))
                     """,UUID.randomUUID().toString(),runId,runId);
-            return runId;
+            return new Submission(runId,true);
         } catch (JacksonException ex) {
             throw new IllegalArgumentException("Cannot serialize queued Agent request",ex);
         }
     }
+
+    private String hash(String service,String question,int lookback,String environment) {
+        String canonical=service.length()+":"+service+question.length()+":"+question+lookback+":"+environment.length()+":"+environment;
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(canonical.getBytes(StandardCharsets.UTF_8)));
+        } catch(NoSuchAlgorithmException ex) { throw new IllegalStateException("SHA-256 unavailable",ex); }
+    }
+    public record Submission(String runId,boolean sameRequest) {}
 }
