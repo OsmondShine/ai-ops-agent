@@ -757,7 +757,7 @@ class AgentPersistenceIntegrationTest {
 
 
     @Test
-    void tenantAndGlobalQueueAdmissionReturnBackpressureResponses() {
+    void tenantQueueAdmissionReturns429WhenTenantBacklogIsFull() {
         AgentRunSubmitService tenantLimited = new AgentRunSubmitService(jdbc,testJsonMapper,2,1,10);
         ToolExecutionContext tenant = caller("tenant-queue-cap","user-cap");
         tenantLimited.submit(tenant,"gateway","first",30,Instant.now().plusSeconds(300),null);
@@ -765,8 +765,11 @@ class AgentPersistenceIntegrationTest {
                 Instant.now().plusSeconds(300),null))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("Tenant task queue is full");
+    }
 
-        AgentRunSubmitService globalLimited = new AgentRunSubmitService(jdbc,testJsonMapper,2,10,2);
+    @Test
+    void globalQueueAdmissionReturns503WhenGlobalBacklogIsFull() {
+        AgentRunSubmitService globalLimited = new AgentRunSubmitService(jdbc,testJsonMapper,2,10,1);
         globalLimited.submit(caller("tenant-global-one","user-one"),"gateway","first",30,
                 Instant.now().plusSeconds(300),null);
         assertThatThrownBy(() -> globalLimited.submit(caller("tenant-global-two","user-two"),"gateway","second",30,
