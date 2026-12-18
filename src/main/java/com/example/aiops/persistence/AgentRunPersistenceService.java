@@ -170,15 +170,42 @@ public class AgentRunPersistenceService {
 
     @Transactional
     public void failRun(String runId, String errorCode, String safeMessage) {
-        int updated = jdbcTemplate.update("""
-                UPDATE agent_run
-                   SET status = 'FAILED', error_code = ?, error_message = ?,
-                       completed_at = CURRENT_TIMESTAMP(6), version = version + 1
-                 WHERE run_id = ? AND status = 'RUNNING'
-                """, errorCode, safeMessage, runId);
-        if (updated == 1) {
-            appendEvent(runId, "RUN_FAILED", Map.of("errorCode", errorCode));
+        List<RunLifecycleRow> rows = jdbcTemplate.query("""
+                SELECT status, deadline_at FROM agent_run WHERE run_id=? FOR UPDATE
+                """, (rs, n) -> new RunLifecycleRow(rs.getString("status"),
+                rs.getTimestamp("deadline_at") == null ? null : rs.getTimestamp("deadline_at").toInstant()), runId);
+        if (rows.isEmpty()) return;
+        RunLifecycleRow row = rows.getFirst();
+        if ("SUCCEEDED".equals(row.status()) || "FAILED".equals(row.status())
+                || "CANCELLED".equals(row.status()) || "TIMED_OUT".equals(row.status())) return;
+
+        String target;
+        String event;
+        String finalCode = errorCode;
+        String finalMessage = safeMessage;
+        if ("CANCEL_REQUESTED".equals(row.status())) {
+            target = "CANCELLED";
+            event = "RUN_CANCELLED";
+            finalCode = null;
+            finalMessage = null;
+        } else if (row.deadlineAt() != null && !Instant.now().isBefore(row.deadlineAt())) {
+            target = "TIMED_OUT";
+            event = "RUN_TIMED_OUT";
+            finalCode = "RUN_DEADLINE_EXCEEDED";
+            finalMessage = "Run exceeded its deadline";
+        } else if ("RUNNING".equals(row.status())) {
+            target = "FAILED";
+            event = "RUN_FAILED";
+        } else {
+            return;
         }
+        int updated = jdbcTemplate.update("""
+                UPDATE agent_run SET status=?, error_code=?, error_message=?,
+                       completed_at=CURRENT_TIMESTAMP(6), version=version+1
+                 WHERE run_id=? AND status=?
+                """, target, finalCode, finalMessage, runId, row.status());
+        if (updated == 1) appendEvent(runId, event,
+                target.equals("FAILED") ? Map.of("errorCode", errorCode) : Map.of("reason", target));
     }
 
     @Transactional
@@ -252,6 +279,6 @@ public class AgentRunPersistenceService {
         }
     }
 
-    public record StepRef(String stepId, String runId, int stepNo) {
+    private record RunLifecycleRow(String status, Instant deadlineAt) {}\n\n    public record StepRef(String stepId, String runId, int stepNo) {
     }
 }
