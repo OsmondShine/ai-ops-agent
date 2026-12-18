@@ -65,10 +65,39 @@ public class AgentRunLifecycleService {
         }
     }
 
+
+    @Transactional
+    public void scheduleRetryWait(String runId, long delayMillis) {
+        if (delayMillis < 0) throw new IllegalArgumentException("Retry delay must be non-negative");
+        List<String> states = jdbc.query("SELECT status FROM agent_run WHERE run_id=? FOR UPDATE",
+                (rs, n) -> rs.getString(1), runId);
+        if (states.isEmpty()) throw new AgentRunNotFoundException(runId);
+        AgentRunStatus current = AgentRunStatus.valueOf(states.getFirst());
+        current.requireTransitionTo(AgentRunStatus.RETRY_WAIT);
+        int changed = jdbc.update("""
+                UPDATE agent_run SET status='RETRY_WAIT',
+                       retry_at=TIMESTAMPADD(MICROSECOND, ?, CURRENT_TIMESTAMP(6)),
+                       version=version+1
+                 WHERE run_id=? AND status=?
+                """, delayMillis * 1000L, runId, current.name());
+        if (changed != 1) throw new AgentRunConflictException("Run changed before retry scheduling");
+        appendEvent(runId, "RUN_RETRY_WAIT", Map.of("delayMillis", delayMillis));
+    }
+
+    @Transactional
+    public void completeRetryWait(String runId) {
+        int changed = jdbc.update("""
+                UPDATE agent_run SET status='FAILED', retry_at=NULL, version=version+1
+                 WHERE run_id=? AND status='RETRY_WAIT'
+                """, runId);
+        if (changed != 1) throw new AgentRunConflictException("Run is not waiting for retry");
+        appendEvent(runId, "RUN_RETRY_READY", Map.of());
+    }
+
     @Transactional
     public int recoverAbandonedRuns() {
         List<String> runIds = jdbc.query(
-                "SELECT run_id FROM agent_run WHERE status IN ('RUNNING','CANCEL_REQUESTED') FOR UPDATE",
+                "SELECT run_id FROM agent_run WHERE status IN ('RUNNING','CANCEL_REQUESTED','RETRY_WAIT') FOR UPDATE",
                 (rs, n) -> rs.getString(1));
         for (String runId : runIds) {
             jdbc.update("""
