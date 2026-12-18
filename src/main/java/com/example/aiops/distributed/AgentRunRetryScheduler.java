@@ -52,12 +52,23 @@ public class AgentRunRetryScheduler {
             }
             log.info("Durable retry is ready for dispatch: runId={}", runId);
         }
-        jdbc.update("""
-                UPDATE agent_run SET status='TIMED_OUT',retry_at=NULL,
-                       error_code='RUN_DEADLINE_EXCEEDED',
-                       error_message='Run exceeded its deadline while waiting to retry',
-                       completed_at=CURRENT_TIMESTAMP(6),version=version+1
+        List<String> expired = jdbc.query("""
+                SELECT run_id FROM agent_run
                  WHERE status='RETRY_WAIT' AND deadline_at<=CURRENT_TIMESTAMP(6)
-                """);
+                 ORDER BY deadline_at LIMIT 50 FOR UPDATE SKIP LOCKED
+                """,(rs,n)->rs.getString(1));
+        for(String runId:expired) {
+            int timedOut=jdbc.update("""
+                    UPDATE agent_run SET status='TIMED_OUT',retry_at=NULL,
+                           error_code='RUN_DEADLINE_EXCEEDED',
+                           error_message='Run exceeded its deadline while waiting to retry',
+                           completed_at=CURRENT_TIMESTAMP(6),version=version+1
+                     WHERE run_id=? AND status='RETRY_WAIT' AND deadline_at<=CURRENT_TIMESTAMP(6)
+                    """,runId);
+            if(timedOut==1) jdbc.update("""
+                    INSERT INTO agent_event(run_id,event_type,event_payload)
+                    VALUES(?,'RUN_TIMED_OUT',JSON_OBJECT('reason','RETRY_WAIT_DEADLINE_EXPIRED'))
+                    """,runId);
+        }
     }
 }
