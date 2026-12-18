@@ -381,6 +381,8 @@ class AgentPersistenceIntegrationTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> queryService.listRuns("tenant-a", "user-a", null, 0, 101))
                 .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> queryService.listRuns("tenant-a", "user-a", "NOT_A_STATUS", 0, 10))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
