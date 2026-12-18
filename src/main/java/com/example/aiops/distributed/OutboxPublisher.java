@@ -57,6 +57,7 @@ public class OutboxPublisher {
                         DistributedQueueConfiguration.ROUTING_KEY,item.runId(),confirmation);
                 CorrelationData.Confirm confirm=confirmation.getFuture().get(5,TimeUnit.SECONDS);
                 if(!confirm.isAck()) throw new IllegalStateException("RabbitMQ did not confirm publish");
+                if(confirmation.getReturned()!=null) throw new IllegalStateException("RabbitMQ returned an unroutable Outbox message");
                 int marked=jdbc.update("""
                         UPDATE agent_outbox SET status='PUBLISHED',published_at=CURRENT_TIMESTAMP(6),
                                publish_attempts=publish_attempts+1,last_error=NULL
