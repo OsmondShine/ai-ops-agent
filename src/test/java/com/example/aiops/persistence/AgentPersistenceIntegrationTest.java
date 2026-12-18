@@ -325,7 +325,7 @@ class AgentPersistenceIntegrationTest {
         String duplicateId = UUID.randomUUID().toString();
         Map<String, Object> request = Map.of("serviceName", "gateway", "question", "Check latency");
         var first = persistenceService.createRunIdempotent(firstId, caller, "Check latency",
-                request, key, "a".repeat(64));
+                request, key, "a".repeat(64), Instant.now().plusSeconds(60));
         var duplicate = persistenceService.createRunIdempotent(duplicateId, caller, "Check latency",
                 request, key, "a".repeat(64));
 
