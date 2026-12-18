@@ -1,0 +1,61 @@
+package com.example.aiops.distributed;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class AgentDistributedRetryService {
+    private final JdbcTemplate jdbc;
+    public AgentDistributedRetryService(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+
+    @Transactional
+    public boolean scheduleRetry(String runId, String owner, long token, long delayMillis, int maxRetries,
+                                 String errorCode) {
+        int changed = jdbc.update("""
+                UPDATE agent_run
+                   SET status='RETRY_WAIT', retry_count=retry_count+1,
+                       retry_at=TIMESTAMPADD(MICROSECOND, ?, CURRENT_TIMESTAMP(6)),
+                       error_code=?, error_message='Transient provider failure; retry scheduled',
+                       lease_owner=NULL, lease_until=NULL, heartbeat_at=NULL,
+                       version=version+1
+                 WHERE run_id=? AND status='RUNNING' AND lease_owner=? AND fencing_token=?
+                   AND lease_until>CURRENT_TIMESTAMP(6) AND retry_count<?
+                   AND (deadline_at IS NULL OR deadline_at>CURRENT_TIMESTAMP(6))
+                """, delayMillis * 1000L, errorCode, runId, owner, token, maxRetries);
+        if (changed != 1) return false;
+        jdbc.update("""
+                UPDATE agent_step SET status='FAILED', error_code='LLM_PROVIDER_RETRY',
+                       error_message='Transient provider failure; retry scheduled',
+                       completed_at=CURRENT_TIMESTAMP(6)
+                 WHERE run_id=? AND status='RUNNING'
+                """, runId);
+        jdbc.update("""
+                INSERT INTO agent_event(run_id,event_type,event_payload)
+                VALUES(?,'RUN_RETRY_SCHEDULED',JSON_OBJECT('delayMillis',?,'errorCode',?))
+                """, runId, delayMillis, errorCode);
+        return true;
+    }
+
+    @Transactional
+    public boolean failPermanently(String runId, String owner, long token, String errorCode) {
+        int changed = jdbc.update("""
+                UPDATE agent_run SET status='FAILED',error_code=?,
+                       error_message='Worker execution failed',
+                       completed_at=CURRENT_TIMESTAMP(6),version=version+1
+                 WHERE run_id=? AND status='RUNNING' AND lease_owner=? AND fencing_token=?
+                   AND lease_until>CURRENT_TIMESTAMP(6)
+                """, errorCode, runId, owner, token);
+        if (changed != 1) return false;
+        jdbc.update("""
+                UPDATE agent_step SET status='FAILED',error_code='WORKER_EXECUTION_FAILED',
+                       error_message='Worker execution failed',completed_at=CURRENT_TIMESTAMP(6)
+                 WHERE run_id=? AND status='RUNNING'
+                """, runId);
+        jdbc.update("""
+                INSERT INTO agent_event(run_id,event_type,event_payload)
+                VALUES(?,'RUN_FAILED',JSON_OBJECT('errorCode',?,'source','worker'))
+                """, runId, errorCode);
+        return true;
+    }
+}
