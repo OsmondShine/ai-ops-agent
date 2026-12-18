@@ -20,7 +20,7 @@ import org.junit.jupiter.api.Test;
 class AgentExecutorRetryTest {
 
     @Test
-    void retriesOnlyTransientFailuresUsingNewRunAttemptsAndDurableBackoff() {
+    void retriesOnlyTransientFailuresUsingNewRunAttemptsAndDurableBackoff() throws Exception {
         AgentExecutionEngine engine = mock(AgentExecutionEngine.class);
         OpsCallerContextProvider callerProvider = mock(OpsCallerContextProvider.class);
         AgentRunPersistenceService persistence = mock(AgentRunPersistenceService.class);
