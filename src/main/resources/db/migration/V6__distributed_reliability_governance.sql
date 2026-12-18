@@ -1,5 +1,6 @@
 -- Iteration 5: bounded tenant admission, durable retry scheduling and worker governance.
 ALTER TABLE agent_run
+    ADD COLUMN execution_retry_count INT NOT NULL DEFAULT 0 AFTER retry_count,
     ADD COLUMN tenant_slot_acquired TINYINT(1) NOT NULL DEFAULT 0 AFTER fencing_token,
     ADD KEY idx_agent_run_retry_ready (status, retry_at, created_at);
 
