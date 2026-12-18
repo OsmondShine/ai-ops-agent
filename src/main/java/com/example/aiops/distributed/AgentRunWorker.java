@@ -33,44 +33,76 @@ public class AgentRunWorker {
             """;
     private final RedisWorkerLease redisLease;
     private final AgentRunLeaseService leaseService;
+    private final AgentDistributedRetryService retryService;
+    private final AgentDistributedRetryPolicy retryPolicy;
+    private final WorkerDrainLifecycle drain;
+    private final DistributedRuntimeMetrics metrics;
     private final AgentExecutionEngine engine;
     private final JdbcTemplate jdbc;
     private final JsonMapper json;
+    private final int maxRetries;
+    private final long retryInitialMillis;
+    private final long retryMaxMillis;
     private final ScheduledExecutorService heartbeat=Executors.newSingleThreadScheduledExecutor(r->{
         Thread t=new Thread(r,"agent-worker-heartbeat"); t.setDaemon(true); return t;
     });
 
     public AgentRunWorker(RedisWorkerLease redisLease,AgentRunLeaseService leaseService,
+                          AgentDistributedRetryService retryService,AgentDistributedRetryPolicy retryPolicy,
+                          WorkerDrainLifecycle drain,DistributedRuntimeMetrics metrics,
                           AgentExecutionEngine engine,JdbcTemplate jdbc,JsonMapper json,
-                          @Value("${ops.agent.distributed.lease-ttl-seconds:30}") long leaseTtlSeconds) {
-        this.redisLease=redisLease;this.leaseService=leaseService;this.engine=engine;this.jdbc=jdbc;this.json=json;this.leaseTtl=Duration.ofSeconds(Math.max(20,leaseTtlSeconds));
+                          @Value("${ops.agent.distributed.lease-ttl-seconds:30}") long leaseTtlSeconds,
+                          @Value("${ops.agent.distributed.max-retries:2}") int maxRetries,
+                          @Value("${ops.agent.distributed.retry-initial-delay-millis:1000}") long retryInitialMillis,
+                          @Value("${ops.agent.distributed.retry-max-delay-millis:30000}") long retryMaxMillis) {
+        this.redisLease=redisLease;this.leaseService=leaseService;this.retryService=retryService;
+        this.retryPolicy=retryPolicy;this.drain=drain;this.metrics=metrics;this.engine=engine;
+        this.jdbc=jdbc;this.json=json;this.leaseTtl=Duration.ofSeconds(Math.max(20,leaseTtlSeconds));
+        this.maxRetries=Math.max(0,Math.min(5,maxRetries));
+        this.retryInitialMillis=Math.max(100,retryInitialMillis);
+        this.retryMaxMillis=Math.max(this.retryInitialMillis,retryMaxMillis);
     }
 
     @RabbitListener(queues=DistributedQueueConfiguration.QUEUE, concurrency="${ops.agent.distributed.worker-concurrency:2}")
     public void consume(String runId) {
-        String owner=UUID.randomUUID().toString();
-        if(!redisLease.acquire(runId,owner,leaseTtl)) {
-            Integer queued=jdbc.queryForObject("SELECT COUNT(*) FROM agent_run WHERE run_id=? AND status='QUEUED'",Integer.class,runId);
-            if(queued!=null && queued==1) jdbc.update("""
-                    UPDATE agent_outbox SET status='PENDING',
-                           available_at=TIMESTAMPADD(SECOND,2,CURRENT_TIMESTAMP(6)),published_at=NULL
-                     WHERE aggregate_id=? AND event_type='AGENT_RUN_QUEUED'
-                    """,runId);
+        if (drain.isDraining()) {
+            deferQueuedOutbox(runId, 5);
             return;
         }
-        Long token=leaseService.claim(runId,owner,leaseTtl);
-        if(token==null){redisLease.release(runId,owner);return;}
+        String owner=UUID.randomUUID().toString();
+        if(!redisLease.acquire(runId,owner,leaseTtl)) {
+            deferQueuedOutbox(runId, 2);
+            metrics.duplicateDelivery();
+            return;
+        }
+        Long token;
+        try { token=leaseService.claim(runId,owner,leaseTtl); }
+        catch (RuntimeException ex) { redisLease.release(runId,owner); throw ex; }
+        if(token==null){
+            redisLease.release(runId,owner);
+            deferQueuedOutbox(runId, 2);
+            metrics.tenantCapacityDeferred();
+            return;
+        }
         var lost=new java.util.concurrent.atomic.AtomicBoolean(false);
+        long heartbeatSeconds=Math.max(2,leaseTtl.toSeconds()/3);
         var heartbeatTask=heartbeat.scheduleAtFixedRate(()->{
-            boolean redisOk=redisLease.renew(runId,owner,leaseTtl);
-            boolean dbOk=redisOk && leaseService.renew(runId,owner,token,leaseTtl);
-            if(!redisOk||!dbOk) { lost.set(true); redisLease.release(runId,owner); }
-        },10,10,TimeUnit.SECONDS);
+            try {
+                boolean redisOk=redisLease.renew(runId,owner,leaseTtl);
+                boolean dbOk=redisOk && leaseService.renew(runId,owner,token,leaseTtl);
+                if(!redisOk||!dbOk) { lost.set(true); redisLease.release(runId,owner); metrics.leaseLost(); }
+            } catch (RuntimeException ex) {
+                lost.set(true);
+                log.warn("Worker heartbeat failed; worker will stop making durable writes: runId={}",runId);
+            }
+        },heartbeatSeconds,heartbeatSeconds,TimeUnit.SECONDS);
         WorkerLeaseContext.bind(runId,owner,token);
+        metrics.workerStarted();
         try {
             var rows=jdbc.query("""
                     SELECT request_json,execution_context_json,started_at,deadline_at
                       FROM agent_run WHERE run_id=? AND fencing_token=? AND lease_owner=?
+                        AND lease_until>CURRENT_TIMESTAMP(6)
                     """,(rs,n)->new RunPayload(
                     json.readValue(rs.getString("request_json"),Map.class),
                     json.readValue(rs.getString("execution_context_json"),Map.class),
@@ -84,33 +116,50 @@ public class AgentRunWorker {
             String prompt="诊断任务 ID："+runId+"\n服务名称："+request.get("serviceName")
                     +"\n环境："+context.environment()+"\n用户问题："+request.get("question");
             engine.execute(runId,context,SYSTEM_PROMPT,prompt,p.startedAt(),p.deadline());
-            if(lost.get()) log.error("Worker lease lost after execution; fencing checks must reject stale writes: runId={}",runId);
+            metrics.workerSucceeded();
         } catch(Exception ex) {
             log.error("Distributed Agent run failed: runId={}, error={}",runId,ex.getClass().getSimpleName(),ex);
-            int failed=lost.get() ? 0 : jdbc.update("""
-                    UPDATE agent_run SET status='FAILED',error_code=?,error_message='Worker execution failed',
-                           completed_at=CURRENT_TIMESTAMP(6),lease_owner=NULL,lease_until=NULL,version=version+1
-                     WHERE run_id=? AND status='RUNNING' AND lease_owner=? AND fencing_token=?
-                       AND lease_until>CURRENT_TIMESTAMP(6)
-                    """,ex.getClass().getSimpleName(),runId,owner,token);
-            if(failed==1) {
-                jdbc.update("""
-                        UPDATE agent_step SET status='FAILED',error_code='WORKER_EXECUTION_FAILED',
-                               error_message='Worker execution failed',completed_at=CURRENT_TIMESTAMP(6)
-                         WHERE run_id=? AND status='RUNNING'
-                        """,runId);
-                jdbc.update("""
-                        INSERT INTO agent_event(run_id,event_type,event_payload)
-                        VALUES(?,'RUN_FAILED',JSON_OBJECT('errorCode',?,'source','worker'))
-                        """,runId,ex.getClass().getSimpleName());
+            if (lost.get()) {
+                metrics.workerLeaseFenced();
+            } else {
+                try {
+                    boolean retryable=retryPolicy.isRetryable(ex);
+                    int retryNumber=jdbc.queryForObject("SELECT retry_count+1 FROM agent_run WHERE run_id=?",
+                            Integer.class,runId);
+                    boolean scheduled=false;
+                    if(retryable && retryNumber<=maxRetries) {
+                        long delay=retryPolicy.delayMillis(retryNumber,retryInitialMillis,retryMaxMillis);
+                        scheduled=retryService.scheduleRetry(runId,owner,token,delay,maxRetries,
+                                ex.getClass().getSimpleName());
+                        if(scheduled) metrics.retryScheduled();
+                    }
+                    if(!scheduled) {
+                        boolean failed=retryService.failPermanently(runId,owner,token,ex.getClass().getSimpleName());
+                        if(failed) metrics.workerFailed();
+                        else metrics.workerLeaseFenced();
+                    }
+                } catch(RuntimeException persistenceFailure) {
+                    log.error("Cannot persist Worker failure outcome; Rabbit delivery will be retried: runId={}",runId,persistenceFailure);
+                    throw persistenceFailure;
+                }
             }
         } finally {
             heartbeatTask.cancel(true);
             WorkerLeaseContext.clear();
-            leaseService.release(runId,owner,token);
-            redisLease.release(runId,owner);
+            try { leaseService.release(runId,owner,token); }
+            finally { redisLease.release(runId,owner); metrics.workerFinished(); }
         }
     }
+
+    private void deferQueuedOutbox(String runId,long seconds) {
+        jdbc.update("""
+                UPDATE agent_outbox o JOIN agent_run r ON r.run_id=o.aggregate_id
+                   SET o.status='PENDING',o.available_at=TIMESTAMPADD(SECOND,?,CURRENT_TIMESTAMP(6)),
+                       o.published_at=NULL
+                 WHERE o.aggregate_id=? AND o.event_type='AGENT_RUN_QUEUED' AND r.status='QUEUED'
+                """,seconds,runId);
+    }
+
     @PreDestroy
     public void shutdownHeartbeat() { heartbeat.shutdownNow(); }
 
