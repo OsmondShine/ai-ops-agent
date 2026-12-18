@@ -105,12 +105,8 @@ At-least-once delivery is intentional. Exactly-once execution is not claimed. Fe
 
 ## 6. Remaining work / production hardening
 
-- Add Testcontainers integration tests with real MySQL + RabbitMQ + Redis for Outbox crash windows, duplicate delivery, concurrent claims, lease expiry, stale-token writes, cancellation races and recovery.
-- Add dead-letter exchange/queue, poison-message policy, queue TTL/limits and replay tooling.
-- Add configurable Worker concurrency, prefetch, per-tenant fairness/quotas, queue isolation and backpressure.
-- Integrate asynchronous Retry Attempts and durable retry scheduling; Iteration 3 synchronous retry/backoff is not yet reused by distributed Worker path.
-- Add graceful drain: stop new deliveries, wait for active Runs or release/requeue safely on shutdown.
-- Add metrics for Outbox lag, queue depth, lease renewal failures, expired leases, duplicate deliveries and Worker saturation.
+- Iteration 5 已完成 MySQL/RabbitMQ/Redis Testcontainers 基础集成测试、Rabbit quorum DLQ、Outbox DB Dead Letter、租户配额、公平批次、持久化异步 Retry、Worker Drain 和 Micrometer 指标。
+- 剩余生产化事项见 [Iteration 5](ITERATION-5-DISTRIBUTED-RELIABILITY.md)：DLQ 管理 API/RBAC、人工 Replay、OpenTelemetry 全链路 Trace 和告警规则。
 - Add distributed auth provider and production-grade secret management. The local context provider remains demo-only.
 - Validate external tool idempotency before adding any write-capable tool.
 
@@ -125,5 +121,6 @@ At-least-once delivery is intentional. Exactly-once execution is not claimed. Fe
 - [x] Expired RUNNING lease recovery and re-dispatch.
 - [x] Expired cancellation lease convergence.
 - [x] Async submit API and caller-scoped idempotency.
-- [x] MySQL 8 integration tests: atomic Run + Outbox enqueue, caller-scoped idempotency, stale-token rejection, expired-lease recovery and Outbox redrive.\n- [ ] RabbitMQ/Redis real-infrastructure integration and fault-injection tests.
-- [ ] DLQ, graceful drain, configurable concurrency and durable async retries.
+- [x] MySQL 8 integration tests: atomic Run + Outbox enqueue, caller-scoped idempotency, stale-token rejection, expired-lease recovery and Outbox redrive.\n- [x] RabbitMQ/Redis Testcontainers integration tests for publisher confirms, duplicate delivery and owner-safe Redis lease.
+- [x] DLQ, graceful drain, configurable concurrency, tenant quotas and durable async retries.
+- [ ] DLQ replay management API with RBAC and audit.
