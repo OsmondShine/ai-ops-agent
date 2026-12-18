@@ -5,8 +5,10 @@ import java.net.ConnectException;
 import java.net.SocketTimeoutException;
 import java.util.concurrent.TimeoutException;
 import org.springframework.web.client.ResourceAccessException;
+import org.springframework.stereotype.Component;
 
 /** Retries only failures known to originate in a transient LLM provider call. */
+@Component
 public class AgentDistributedRetryPolicy {
     public boolean isRetryable(Throwable failure) {
         if (!(failure instanceof LlmInvocationException)) return false;
