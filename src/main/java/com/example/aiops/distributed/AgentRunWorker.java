@@ -76,7 +76,7 @@ public class AgentRunWorker {
                     json.readValue(rs.getString("execution_context_json"),Map.class),
                     rs.getTimestamp("started_at").toInstant(),
                     rs.getTimestamp("deadline_at").toInstant()),runId,token,owner);
-            if(rows.isEmpty())return;
+            if(rows.isEmpty()) throw new IllegalStateException("Queued Run payload is missing or lease was superseded");
             RunPayload p=rows.getFirst();
             Map<String,Object> request=p.request();
             ToolExecutionContext context=ToolExecutionContext.from(p.context()).withTaskId(runId)
