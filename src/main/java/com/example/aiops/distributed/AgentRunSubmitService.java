@@ -53,6 +53,15 @@ public class AgentRunSubmitService {
                     """,runId,context.tenantId(),context.userId(),question,
                     json.writeValueAsString(request),json.writeValueAsString(context.toMap()),Timestamp.from(deadline));
             jdbc.update("""
+                    INSERT INTO agent_message(message_id,run_id,message_no,role,content,token_count)
+                    VALUES(?,?,1,'USER',?,0)
+                    """,UUID.randomUUID().toString(),runId,question);
+            jdbc.update("UPDATE agent_run SET next_message_no=2 WHERE run_id=?",runId);
+            jdbc.update("""
+                    INSERT INTO agent_event(run_id,event_type,event_payload)
+                    VALUES(?,'RUN_CREATED',JSON_OBJECT('agentCode','ops-diagnosis','dispatch','outbox'))
+                    """,runId);
+            jdbc.update("""
                     INSERT INTO agent_event(run_id,event_type,event_payload)
                     VALUES(?,'RUN_QUEUED',JSON_OBJECT('dispatch','outbox'))
                     """,runId);
