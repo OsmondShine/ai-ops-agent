@@ -41,6 +41,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
+import org.springframework.web.server.ResponseStatusException;
 import org.testcontainers.mysql.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -100,6 +101,9 @@ class AgentPersistenceIntegrationTest {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private JsonMapper testJsonMapper;
 
     @Test
     void persistsSuccessfulRunStepsMessagesAndEvents() {
@@ -749,6 +753,26 @@ class AgentPersistenceIntegrationTest {
                 .isEqualTo("PENDING");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM agent_event WHERE run_id=? AND event_type='RUN_RETRY_READY'",
                 Integer.class, runId)).isEqualTo(1);
+    }
+
+
+    @Test
+    void tenantAndGlobalQueueAdmissionReturnBackpressureResponses() {
+        AgentRunSubmitService tenantLimited = new AgentRunSubmitService(jdbc,testJsonMapper,2,1,10);
+        ToolExecutionContext tenant = caller("tenant-queue-cap","user-cap");
+        tenantLimited.submit(tenant,"gateway","first",30,Instant.now().plusSeconds(300),null);
+        assertThatThrownBy(() -> tenantLimited.submit(tenant,"gateway","second",30,
+                Instant.now().plusSeconds(300),null))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("Tenant task queue is full");
+
+        AgentRunSubmitService globalLimited = new AgentRunSubmitService(jdbc,testJsonMapper,2,10,1);
+        globalLimited.submit(caller("tenant-global-one","user-one"),"gateway","first",30,
+                Instant.now().plusSeconds(300),null);
+        assertThatThrownBy(() -> globalLimited.submit(caller("tenant-global-two","user-two"),"gateway","second",30,
+                Instant.now().plusSeconds(300),null))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("Agent task queue is full");
     }
 
     @Test
