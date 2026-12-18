@@ -2,6 +2,8 @@ package com.example.aiops.persistence;
 
 import com.example.aiops.context.ToolExecutionContext;
 import java.util.Map;
+import java.time.Instant;
+import java.sql.Timestamp;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -39,6 +41,16 @@ public class AgentRunPersistenceService {
         appendEvent(runId, "RUN_CREATED", Map.of("agentCode", "ops-diagnosis"));
         appendMessage(runId, null, "USER", taskDescription);
         appendEvent(runId, "RUN_STARTED", Map.of());
+    }
+
+    @Transactional
+    public void setRunDeadline(String runId, Instant deadline) {
+        int changed = jdbcTemplate.update("""
+                UPDATE agent_run SET deadline_at=?, version=version+1
+                 WHERE run_id=? AND status='RUNNING'
+                """, Timestamp.from(deadline), runId);
+        if (changed != 1) throw new IllegalStateException("Agent run is not RUNNING: " + runId);
+        appendEvent(runId, "RUN_DEADLINE_SET", Map.of("deadline", deadline.toString()));
     }
 
     @Transactional
