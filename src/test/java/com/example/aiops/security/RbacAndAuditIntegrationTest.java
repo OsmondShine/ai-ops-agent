@@ -59,6 +59,19 @@ class RbacAndAuditIntegrationTest {
     }
 
     @Test
+    void roleRevocationTakesEffectOnNextContextResolution() {
+        seedUser("tenant-a","carol","OPS_AGENT_EXECUTE","OPS_RUN_READ");
+        assertThat(rbac.currentContext("tenant-a","carol").permissions()).contains("OPS_AGENT_EXECUTE");
+        jdbc.update("""
+                DELETE rp FROM agent_iam_role_permission rp
+                JOIN agent_iam_role r ON r.role_id=rp.role_id AND r.tenant_id=rp.tenant_id
+                WHERE r.tenant_id='tenant-a' AND r.role_key='TEST_ROLE'
+                  AND rp.permission_key='OPS_AGENT_EXECUTE'
+                """);
+        assertThat(rbac.currentContext("tenant-a","carol").permissions()).doesNotContain("OPS_AGENT_EXECUTE");
+    }
+
+    @Test
     void missingEnvironmentScopeFailsClosed() {
         jdbc.update("INSERT INTO agent_iam_user(tenant_id,user_id) VALUES('tenant-a','bob')");
         assertThatThrownBy(()->rbac.currentContext("tenant-a","bob"))

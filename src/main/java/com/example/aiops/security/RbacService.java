@@ -5,6 +5,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -110,6 +111,8 @@ public class RbacService {
                  WHERE privileged=1 AND permission_key IN (%s)
                 """.formatted(placeholders(requested.size())),(rs,n)->rs.getString(1),requested.toArray());
         if (!privileged.isEmpty() && !caller.permissions().contains("OPS_IAM_SUPER_ADMIN")) {
+            audit.append(caller.tenantId(),caller.userId(),"IAM_PRIVILEGED_PERMISSION_ASSIGNMENT_DENIED",
+                    roleKey,Map.of("requestedPermissions",privileged));
             throw new SecurityException("Granting privileged IAM permissions requires OPS_IAM_SUPER_ADMIN");
         }
         for (String permission : requested) {
@@ -142,6 +145,8 @@ public class RbacService {
                 """,(rs,n)->new RoleRow(rs.getLong(1),rs.getBoolean(2)),caller.tenantId(),roleKey);
         if (roles.isEmpty()) throw new IllegalArgumentException("Active role not found");
         if (roles.getFirst().privileged() && !caller.permissions().contains("OPS_IAM_SUPER_ADMIN")) {
+            audit.append(caller.tenantId(),caller.userId(),"IAM_PRIVILEGED_ROLE_ASSIGNMENT_DENIED",
+                    targetUser,Map.of("roleKey",roleKey));
             throw new SecurityException("Assigning privileged roles requires OPS_IAM_SUPER_ADMIN");
         }
         jdbc.update("""
@@ -180,7 +185,7 @@ public class RbacService {
         if (exists == null || exists == 0) throw new IllegalArgumentException("Tenant user not found");
         Set<String> unique = new java.util.HashSet<>();
         for (ScopeGrant scope : scopes) {
-            String type = scope.scopeType() == null ? "" : scope.scopeType().toUpperCase();
+            String type = scope.scopeType() == null ? "" : scope.scopeType().toUpperCase(Locale.ROOT);
             if (!Set.of("SERVICE","NAMESPACE","ENVIRONMENT").contains(type)
                     || scope.scopeValue() == null || scope.scopeValue().isBlank()
                     || scope.scopeValue().length() > 128

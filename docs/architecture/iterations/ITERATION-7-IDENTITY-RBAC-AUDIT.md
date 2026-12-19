@@ -28,7 +28,7 @@ JWT 必须包含非空 `sub` 和 `tenant_id`。服务端不信任 token 中的�
 - `agent_iam_user_role`：用户角色分配，可设置过期时间。
 - `agent_iam_user_scope`：SERVICE / NAMESPACE / ENVIRONMENT 资源范围。
 
-用户必须存在于租户 IAM 表、状态 active，并具有明确 Environment scope 才能获得有效上下文。缺少范围时 fail closed。角色和用户角色分配都以 tenant_id 做复合键约束，避免跨租户引用。
+用户必须存在于租户 IAM 表、状态 active，并具有明确 Environment scope 才能获得有效上下文。缺少范围时 fail closed。角色和用户角色分配都以 tenant_id 做复合键约束，避免跨租户引用。异步 Worker 在实际执行前重新从 IAM 数据库解析用户角色、权限和资源 Scope，不沿用提交时持久化的权限快照；角色撤销、用户禁用或 Scope 收缩会对尚未执行的 Run 生效。Worker 同时校验持久化 execution context 的 tenant/user 与 Run 所有者一致。
 
 高权限 permission（IAM Super Admin、IAM Admin、生产审批、破坏性审批、审计读取、集群删除）不可由普通租户管理员分配；授予或配置 privileged 权限要求 `OPS_IAM_SUPER_ADMIN`。
 

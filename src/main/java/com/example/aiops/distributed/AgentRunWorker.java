@@ -108,24 +108,31 @@ public class AgentRunWorker {
         metrics.workerStarted();
         try {
             var rows=jdbc.query("""
-                    SELECT request_json,execution_context_json,started_at,deadline_at
+                    SELECT request_json,execution_context_json,started_at,deadline_at,tenant_id,user_id
                       FROM agent_run WHERE run_id=? AND fencing_token=? AND lease_owner=?
                         AND lease_until>CURRENT_TIMESTAMP(6)
                     """,(rs,n)->new RunPayload(
                     json.readValue(rs.getString("request_json"),Map.class),
                     json.readValue(rs.getString("execution_context_json"),Map.class),
                     rs.getTimestamp("started_at").toInstant(),
-                    rs.getTimestamp("deadline_at").toInstant()),runId,token,owner);
+                    rs.getTimestamp("deadline_at").toInstant(),
+                    rs.getString("tenant_id"),rs.getString("user_id")),runId,token,owner);
             if(rows.isEmpty()) throw new IllegalStateException("Queued Run payload is missing or lease was superseded");
             RunPayload p=rows.getFirst();
             Map<String,Object> request=p.request();
             ToolExecutionContext submitted=ToolExecutionContext.from(p.context());
+            if (!p.tenantId().equals(submitted.tenantId()) || !p.userId().equals(submitted.userId())) {
+                throw new SecurityException("Persisted execution identity does not match the Run owner");
+            }
             int requestedLookback=((Number)request.get("lookbackMinutes")).intValue();
             ToolExecutionContext context;
             if ("jwt".equalsIgnoreCase(authMode)) {
                 // Re-resolve current roles and resource scopes at execution time. A role/scope
                 // revoked after enqueue must not remain effective from the persisted snapshot.
                 context=rbac.currentContext(submitted.tenantId(),submitted.userId());
+                if (!context.permissions().contains("OPS_AGENT_EXECUTE")) {
+                    throw new SecurityException("Current IAM roles no longer permit Agent execution");
+                }
                 if (!context.environment().equals(submitted.environment())) {
                     throw new SecurityException("Environment scope changed after Run submission");
                 }
@@ -195,5 +202,5 @@ public class AgentRunWorker {
     public void shutdownHeartbeat() { heartbeat.shutdownNow(); }
 
     private record RunPayload(Map<String,Object> request,Map<String,Object> context,
-                              Instant startedAt,Instant deadline) {}
+                              Instant startedAt,Instant deadline,String tenantId,String userId) {}
 }
