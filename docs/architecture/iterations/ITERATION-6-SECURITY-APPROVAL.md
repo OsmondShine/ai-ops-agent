@@ -41,7 +41,7 @@ POST /api/ops/agent/approvals/{approvalId}/reject
 | AGENT_APPROVAL_EXPIRY_POLL_MILLIS | 30000 | 过期审批扫描周期 |
 | AGENT_SECURITY_POLICY_VERSION | v1 | 审批绑定策略版本 |
 
-写操作审批要求分布式模式开启。即使上述开关开启，当前仓库也没有任何已注册生产写工具。
+写操作审批要求分布式模式开启，且必须由持有当前有效 WorkerLeaseContext 的异步 Worker 执行；同步 AgentExecutor 路径会被拒绝。即使上述开关开启，当前仓库也没有任何已注册生产写工具。
 
 ## 5. 测试
 

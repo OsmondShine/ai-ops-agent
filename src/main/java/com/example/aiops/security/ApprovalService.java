@@ -1,6 +1,7 @@
 package com.example.aiops.security;
 
 import com.example.aiops.context.ToolExecutionContext;
+import com.example.aiops.distributed.WorkerLeaseContext;
 import com.example.aiops.tool.ToolDescriptor;
 import com.example.aiops.tool.ToolRiskLevel;
 import java.nio.charset.StandardCharsets;
@@ -46,6 +47,10 @@ public class ApprovalService {
             String toolCallId, ToolDescriptor tool, Map<String, Object> arguments) {
         if (tool.riskLevel() == ToolRiskLevel.READ_ONLY) return null;
         policy.requireEnabled(caller, tool);
+        WorkerLeaseContext.Lease lease = WorkerLeaseContext.current();
+        if (lease == null || !runId.equals(lease.runId())) {
+            throw new SecurityException("Human approval is only available inside the active distributed Worker lease");
+        }
         String digest = digest(tool.name(), arguments);
         String version = policy.policyVersion();
         List<ApprovalRow> matches = jdbc.query("""
@@ -58,11 +63,16 @@ public class ApprovalService {
             ApprovalRow row = matches.getFirst();
             if ("APPROVED".equals(row.status())) {
                 int consumed = jdbc.update("""
-                        UPDATE agent_approval_request SET status='CONSUMED',
-                               consumed_at=CURRENT_TIMESTAMP(6)
-                         WHERE approval_id=? AND status='APPROVED'
-                           AND expires_at>CURRENT_TIMESTAMP(6)
-                        """, row.approvalId());
+                        UPDATE agent_approval_request a
+                        JOIN agent_run r ON r.run_id=a.run_id
+                           SET a.status='CONSUMED',a.consumed_at=CURRENT_TIMESTAMP(6)
+                         WHERE a.approval_id=? AND a.status='APPROVED'
+                           AND a.expires_at>CURRENT_TIMESTAMP(6)
+                           AND r.run_id=? AND r.tenant_id=? AND r.user_id=? AND r.status='RUNNING'
+                           AND r.lease_owner=? AND r.fencing_token=?
+                           AND r.lease_until>CURRENT_TIMESTAMP(6)
+                        """, row.approvalId(), runId, caller.tenantId(), caller.userId(),
+                        lease.owner(), lease.fencingToken());
                 if (consumed == 1) {
                     audit(caller.tenantId(), caller.userId(), "APPROVAL_CONSUMED",
                             row.approvalId(), Map.of("runId", runId, "toolName", tool.name(),
@@ -95,7 +105,8 @@ public class ApprovalService {
         int changed = jdbc.update("""
                 UPDATE agent_run SET status='WAITING_APPROVAL',version=version+1
                  WHERE run_id=? AND tenant_id=? AND user_id=? AND status='RUNNING'
-                """, runId, caller.tenantId(), caller.userId());
+                   AND lease_owner=? AND fencing_token=? AND lease_until>CURRENT_TIMESTAMP(6)
+                """, runId, caller.tenantId(), caller.userId(), lease.owner(), lease.fencingToken());
         if (changed != 1) throw new IllegalStateException("Run is no longer eligible for approval");
         appendRunEvent(runId, "APPROVAL_REQUESTED", Map.of(
                 "approvalId", approvalId, "toolName", tool.name(), "riskLevel", tool.riskLevel().name(),

@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.example.aiops.context.ToolExecutionContext;
 import com.example.aiops.distributed.AgentRunLeaseService;
 import com.example.aiops.distributed.AgentRunSubmitService;
+import com.example.aiops.distributed.WorkerLeaseContext;
 import com.example.aiops.tool.ToolDescriptor;
 import com.example.aiops.tool.ToolRiskLevel;
 import java.time.Duration;
@@ -14,6 +15,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.AfterEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
@@ -90,7 +92,9 @@ class AgentApprovalIntegrationTest {
         jdbc.update("UPDATE agent_run SET lease_owner=NULL,lease_until=NULL,tenant_slot_acquired=0 WHERE run_id=?", runId);
         jdbc.update("UPDATE agent_tenant_runtime_limit SET running_count=0 WHERE tenant_id=?", requester.tenantId());
 
-        assertThat(leases.claim(runId, "worker-after-approval", Duration.ofSeconds(30))).isNotNull();
+        Long newToken = leases.claim(runId, "worker-after-approval", Duration.ofSeconds(30));
+        assertThat(newToken).isNotNull();
+        WorkerLeaseContext.bind(runId, "worker-after-approval", newToken);
         ApprovalGrant grant = approvals.authorizeOrRequest(runId, requester, "call-1", tool, args);
         assertThat(grant.matches(runId, "call-1", tool.name())).isTrue();
         assertThat(grant.matches(runId, "different-call", tool.name())).isFalse();
@@ -213,8 +217,31 @@ class AgentApprovalIntegrationTest {
     private String runningRun(ToolExecutionContext caller) {
         String runId = submit.submit(caller, "gateway", "Change request", 30,
                 Instant.now().plusSeconds(600), null).runId();
-        assertThat(leases.claim(runId, "worker-" + UUID.randomUUID(), Duration.ofSeconds(30))).isNotNull();
+        String owner = "worker-" + UUID.randomUUID();
+        Long token = leases.claim(runId, owner, Duration.ofSeconds(30));
+        assertThat(token).isNotNull();
+        WorkerLeaseContext.bind(runId, owner, token);
         return runId;
+    }
+
+    @AfterEach
+    void clearWorkerLeaseContext() {
+        WorkerLeaseContext.clear();
+    }
+
+    @Test
+    void synchronousExecutionCannotCreateHumanApprovalRequest() {
+        ToolExecutionContext requester = caller("tenant-sync", "requester", "dev", Set.of("OPS_DEPLOY_WRITE"));
+        String runId = runningRun(requester);
+        WorkerLeaseContext.clear();
+
+        assertThatThrownBy(() -> approvals.authorizeOrRequest(runId, requester, "sync-call",
+                descriptor(ToolRiskLevel.WRITE), Map.of("serviceName", "gateway")))
+                .isInstanceOf(SecurityException.class);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM agent_approval_request WHERE run_id=?",
+                Integer.class, runId)).isZero();
+        assertThat(jdbc.queryForObject("SELECT status FROM agent_run WHERE run_id=?", String.class, runId))
+                .isEqualTo("RUNNING");
     }
 
     private ToolDescriptor descriptor(ToolRiskLevel risk) {

@@ -23,7 +23,7 @@ LLM 只生成 Tool Call 候选。Java Runtime 对身份、租户、权限、风�
 - AGENT_PRODUCTION_WRITE_ENABLED
 - AGENT_DESTRUCTIVE_TOOLS_ENABLED
 
-人工审批依赖分布式执行，因此 ops.agent.distributed.enabled 也必须开启；同步模式下写工具一律拒绝。
+人工审批依赖分布式执行，因此 ops.agent.distributed.enabled 也必须开启；ApprovalService 还要求当前线程持有与 Run 匹配的 WorkerLeaseContext，并在状态变更/授权消费时校验 lease_owner、fencing_token 和 lease_until。同步 AgentExecutor 路径没有 Worker Lease，写工具一律拒绝。
 
 ## 3. 精确审批绑定
 
@@ -88,7 +88,7 @@ Migration V7 新增：
 - agent_approval_decision：每个审批人唯一决策记录。
 - agent_security_audit：追加式安全审计事件。
 
-审批请求、决策、Run 状态和 Outbox 调度在本地 MySQL 事务中提交。审计详情不包含原始参数和凭证。拒绝、过期、撤销、投票、最终批准、授权消费均写入安全审计与 Run Event。
+审批请求、决策、Run 状态和 Outbox 调度在本地 MySQL 事务中提交。创建审批和消费批准记录时，数据库更新必须匹配当前 Worker 的 owner、fencing token 和未过期 Lease。审计详情不包含原始参数和凭证。拒绝、过期、撤销、投票、最终批准、授权消费均写入安全审计与 Run Event。
 
 ## 8. 安全与可靠性约束
 
