@@ -169,6 +169,26 @@ class AgentApprovalIntegrationTest {
     }
 
     @Test
+    void productionEnvironmentAliasRequiresDedicatedApprovalPermission() {
+        ToolExecutionContext requester = caller("tenant-prod-alias", "requester", "production",
+                Set.of("OPS_DEPLOY_WRITE"));
+        String runId = runningRun(requester);
+        assertThatThrownBy(() -> approvals.authorizeOrRequest(runId, requester, "prod-alias",
+                descriptor(ToolRiskLevel.WRITE), Map.of("serviceName", "gateway")))
+                .isInstanceOf(ApprovalRequiredException.class);
+        String approvalId = jdbc.queryForObject(
+                "SELECT approval_id FROM agent_approval_request WHERE run_id=?", String.class, runId);
+        ToolExecutionContext incomplete = caller("tenant-prod-alias", "approver", "production",
+                Set.of("OPS_APPROVAL_APPROVE"));
+        assertThatThrownBy(() -> approvals.decide(approvalId, incomplete, true, "Missing production grant"))
+                .isInstanceOf(SecurityException.class);
+        ToolExecutionContext complete = caller("tenant-prod-alias", "approver", "production",
+                Set.of("OPS_APPROVAL_APPROVE", "OPS_APPROVAL_PROD_APPROVE"));
+        assertThat(approvals.decide(approvalId, complete, true, "Production grant checked"))
+                .isEqualTo("APPROVED");
+    }
+
+    @Test
     void requesterCannotApproveOwnRequestAndRejectFailsRun() {
         ToolExecutionContext requester = caller("tenant-c", "requester", "dev", Set.of("OPS_DEPLOY_WRITE"));
         String runId = runningRun(requester);

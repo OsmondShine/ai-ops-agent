@@ -37,7 +37,7 @@ public class ToolRiskPolicy {
         if (tool.riskLevel() == ToolRiskLevel.READ_ONLY) return;
         if (!distributedEnabled) throw new SecurityException("Human-approved write execution requires distributed mode");
         if (!writeToolsEnabled) throw new SecurityException("Write tools are disabled by runtime policy");
-        if ("prod".equalsIgnoreCase(caller.environment()) && !productionWriteEnabled) {
+        if (isProduction(caller.environment()) && !productionWriteEnabled) {
             throw new SecurityException("Production write tools are disabled by runtime policy");
         }
         if (tool.riskLevel() == ToolRiskLevel.DESTRUCTIVE && !destructiveToolsEnabled) {
@@ -46,5 +46,9 @@ public class ToolRiskPolicy {
         if (!caller.permissions().containsAll(tool.requiredPermissions())) {
             throw new SecurityException("Caller lacks the tool's required permissions");
         }
+    }
+
+    private boolean isProduction(String environment) {
+        return "prod".equalsIgnoreCase(environment) || "production".equalsIgnoreCase(environment);
     }
 }

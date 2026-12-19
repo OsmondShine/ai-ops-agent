@@ -135,7 +135,7 @@ public class ApprovalService {
         if (row.requesterUserId().equals(approver.userId())) {
             throw new SecurityException("Requester cannot approve or reject their own request");
         }
-        if (approve && "prod".equalsIgnoreCase(row.environment())) {
+        if (approve && isProduction(row.environment())) {
             requirePermission(approver, "OPS_APPROVAL_PROD_APPROVE");
         }
         if (approve && "DESTRUCTIVE".equals(row.riskLevel())) {
@@ -329,6 +329,10 @@ public class ApprovalService {
     private String jsonText(Object value) {
         try { return json.writeValueAsString(value); }
         catch (JacksonException ex) { throw new IllegalArgumentException("Cannot serialize approval data", ex); }
+    }
+
+    private boolean isProduction(String environment) {
+        return "prod".equalsIgnoreCase(environment) || "production".equalsIgnoreCase(environment);
     }
 
     private void requireIdentity(ToolExecutionContext caller) {
