@@ -122,6 +122,30 @@ class AgentApprovalIntegrationTest {
     }
 
     @Test
+    void approvedRunWithExpiredWorkerLeaseCanBeClaimedAfterRecovery() {
+        ToolExecutionContext requester = caller("tenant-approved-lease", "requester", "dev",
+                Set.of("OPS_DEPLOY_WRITE"));
+        String runId = runningRun(requester);
+        assertThatThrownBy(() -> approvals.authorizeOrRequest(runId, requester, "stable-call",
+                descriptor(ToolRiskLevel.WRITE), Map.of("serviceName", "gateway")))
+                .isInstanceOf(ApprovalRequiredException.class);
+        String approvalId = jdbc.queryForObject(
+                "SELECT approval_id FROM agent_approval_request WHERE run_id=?", String.class, runId);
+        jdbc.update("UPDATE agent_run SET lease_until=TIMESTAMPADD(SECOND,-1,CURRENT_TIMESTAMP(6)) WHERE run_id=?", runId);
+        ToolExecutionContext approver = caller("tenant-approved-lease", "approver", "dev",
+                Set.of("OPS_APPROVAL_APPROVE"));
+        assertThat(approvals.decide(approvalId, approver, true, "Approved")).isEqualTo("APPROVED");
+
+        new com.example.aiops.distributed.AgentRunLeaseRecovery(jdbc).recoverExpiredLeases();
+
+        assertThat(jdbc.queryForObject("SELECT status FROM agent_run WHERE run_id=?", String.class, runId))
+                .isEqualTo("QUEUED");
+        assertThat(jdbc.queryForObject("SELECT tenant_slot_acquired FROM agent_run WHERE run_id=?",
+                Integer.class, runId)).isZero();
+        assertThat(leases.claim(runId, "worker-after-stale-lease", Duration.ofSeconds(30))).isNotNull();
+    }
+
+    @Test
     void destructiveOperationRequiresTwoDistinctApprovers() {
         ToolExecutionContext requester = caller("tenant-b", "requester", "prod", Set.of("OPS_CLUSTER_DELETE"));
         String runId = runningRun(requester);

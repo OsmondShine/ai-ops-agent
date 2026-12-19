@@ -184,10 +184,15 @@ public class AgentExecutionEngine {
                 String result;
                 try {
                     lifecycle.checkpoint(runId, deadline);
-                    ApprovalGrant grant = approvalService == null ? null
-                            : approvalService.authorizeOrRequest(runId, context, call.id(),
-                                    tool.descriptor(), arguments);
-                    Map<String,Object> raw = toolExecutor.execute(call.name(), arguments, context, call.id(), grant);
+                    Map<String,Object> raw;
+                    if (tool.descriptor().riskLevel() == ToolRiskLevel.READ_ONLY) {
+                        raw = toolExecutor.execute(call.name(), arguments, context, call.id());
+                    } else {
+                        String bindingId = approvalBindingId(runId, call.name(), fingerprint);
+                        ApprovalGrant grant = approvalService.authorizeOrRequest(runId, context, bindingId,
+                                tool.descriptor(), arguments);
+                        raw = toolExecutor.execute(call.name(), arguments, context, call.id(), bindingId, grant);
+                    }
                     lifecycle.checkpoint(runId, deadline);
                     result = sanitizer.sanitize(raw, properties.getMaxToolResultBytes());
                 } catch (ApprovalRequiredException ex) {
@@ -302,6 +307,16 @@ public class AgentExecutionEngine {
         for (AgentMessage message : messages) chars += message.content().length();
         for (ToolCall call : response.toolCalls()) chars += call.argumentsJson() == null ? 0 : call.argumentsJson().length();
         return Math.max(1, (chars + 3) / 4);
+    }
+
+    private String approvalBindingId(String runId, String toolName, String argumentFingerprint) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(
+                    (runId + "\n" + toolName + "\n" + argumentFingerprint).getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (java.security.NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 unavailable for approval binding", ex);
+        }
     }
 
     private String fingerprint(String name, Map<String,Object> arguments) {

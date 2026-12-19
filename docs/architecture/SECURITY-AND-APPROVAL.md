@@ -29,7 +29,7 @@ LLM 只生成 Tool Call 候选。Java Runtime 对身份、租户、权限、风�
 
 每条审批绑定：
 - tenant_id、run_id、requester_user_id
-- tool_call_id、tool_name、risk_level
+- runtime_tool_call_id、tool_name、risk_level
 - environment、target_resource
 - argument_digest（SHA-256）
 - policy_version
@@ -37,7 +37,7 @@ LLM 只生成 Tool Call 候选。Java Runtime 对身份、租户、权限、风�
 
 审批摘要不保存原始敏感参数。审批展示使用 sanitized_arguments，对 password / secret / token / authorization / apiKey / privateKey 等字段脱敏；参数摘要用于精确比对。
 
-审批通过不等于立即执行。Run 重新入队后，Agent Runtime 必须再次收到同一 toolCallId、工具名和参数；ApprovalService 才能将 APPROVED 原子消费为 CONSUMED 并签发仅在进程内使用的 ApprovalGrant。参数、Tool Call ID、工具名或策略版本变化均不能复用原审批。
+审批通过不等于立即执行。Run 重新入队后，Agent Runtime 必须再次收到同一 Runtime 稳定 Tool Call 身份、工具名和参数；ApprovalService 才能将 APPROVED 原子消费为 CONSUMED 并签发仅在进程内使用的 ApprovalGrant。参数、Runtime Tool Call 身份、工具名或策略版本变化均不能复用原审批。
 
 如果模型重试后未生成相同 Tool Call，Runtime 会阻止执行并要求新的审批，不会放宽绑定规则。
 
@@ -93,7 +93,7 @@ Migration V7 新增：
 ## 8. 安全与可靠性约束
 
 - ApprovalGrant 仅由 ApprovalService 创建，ToolExecutor 对非只读工具强制要求 grant。
-- grant 绑定 Run / Tool Call ID / toolName；ApprovalService 在签发 grant 前已验证 argument_digest 和 policy_version。
+- grant 绑定 Run / Runtime Tool Call ID / toolName；ApprovalService 在签发 grant 前已验证 argument_digest 和 policy_version。
 - 审批只消费一次。进程在消费授权后、外部写入前崩溃时，不会自动重放；必须人工核查外部结果后重新发起。这是当前保守的 fail-closed 策略。
 - 数据库 fencing token 只保护数据库写入，不能撤销已发出的外部请求。
 - 真正写工具上线前必须实现外部幂等键、执行回执、超时后结果核查、补偿/回滚方案和资源级授权。

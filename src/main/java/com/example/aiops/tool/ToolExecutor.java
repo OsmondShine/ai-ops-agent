@@ -65,11 +65,20 @@ public class ToolExecutor {
                                        ToolExecutionContext context,
                                        String toolCallId,
                                        ApprovalGrant approvalGrant) {
+        return execute(toolName, arguments, context, toolCallId, toolCallId, approvalGrant);
+    }
+
+    public Map<String, Object> execute(String toolName,
+                                       Map<String, Object> arguments,
+                                       ToolExecutionContext context,
+                                       String toolCallId,
+                                       String approvalBindingId,
+                                       ApprovalGrant approvalGrant) {
         AgentTool tool = registry.getRequired(toolName);
         ToolDescriptor descriptor = tool.descriptor();
 
         if (descriptor.riskLevel() != ToolRiskLevel.READ_ONLY
-                && (approvalGrant == null || !approvalGrant.matches(context.taskId(), toolCallId, toolName))) {
+                && (approvalGrant == null || !approvalGrant.matches(context.taskId(), approvalBindingId, toolName))) {
             log.error("Blocked non read-only tool without exact approval grant: name={}, taskId={}, risk={}",
                     toolName, context.taskId(), descriptor.riskLevel());
             throw new SecurityException("A matching human approval is required for tool: " + toolName);

@@ -58,7 +58,7 @@ AgentApprovalIntegrationTest 使用 MySQL 8 Testcontainers，验证：
 ## 6. 安全限制
 
 - 当前审批人权限来自 OpsCallerContextProvider 的权限集合；本地 Provider 只用于开发。生产必须接入可信认证身份。
-- 模型重新执行时若不能生成完全相同的 Tool Call ID 和参数，不会消费旧审批；需要新的审批。
+- 模型重新执行时若工具名或参数变化，不会消费旧审批；Provider 临时 Tool Call ID 会被 Runtime 稳定身份取代，以支持相同操作的安全重试。
 - ApprovalGrant 消费后若进程在外部副作用前崩溃，不自动重放，避免不确定写操作重复执行。
 - 生产写工具上线前必须完成外部幂等、执行回执、结果核查和补偿设计。
 - 审批通知 / Web UI、审批后人工核查界面、OIDC/SSO 和策略管理不属于本迭代完成范围。
@@ -66,7 +66,7 @@ AgentApprovalIntegrationTest 使用 MySQL 8 Testcontainers，验证：
 ## 7. 验收清单
 
 - [x] 写工具默认关闭；生产写和破坏性工具独立开关。
-- [x] 审批请求绑定 tenant / Run / Tool Call ID / tool / 参数摘要 / policy version。
+- [x] 审批请求绑定 tenant / Run / Runtime Tool Call ID / tool / 参数摘要 / policy version。
 - [x] WAITING_APPROVAL 暂停 Worker 并释放租约。
 - [x] 审批通过后 Outbox 重新入队。
 - [x] 审批人在租户内隔离；禁止请求人自批。
