@@ -89,20 +89,22 @@ public class SecurityAuditService {
                 tenantId);
         String previous = "0000000000000000000000000000000000000000000000000000000000000000";
         for (AuditRow row : rows) {
-            if (!previous.equals(row.previousHash()) || !sha256(previous + "\n" + row.canonicalPayload())
-                    .equals(row.eventHash())) {
+            if (!previous.equals(row.previousHash())
+                    || !row.canonicalPayload().contains("\"eventId\":\"" + row.eventId() + "\"")
+                    || !sha256(previous + "\n" + row.canonicalPayload()).equals(row.eventHash())) {
                 return Map.of("valid", false, "verifiedEvents", rows.indexOf(row),
                         "failedEventId", row.eventId());
             }
             previous = row.eventHash();
         }
         String expectedHead = previous;
-        String head = jdbc.query("SELECT last_hash FROM agent_security_audit_head WHERE tenant_id=?",
-                rs -> rs.next() ? rs.getString(1) : expectedHead, tenantId);
+        List<String> heads = jdbc.query("SELECT last_hash FROM agent_security_audit_head WHERE tenant_id=?",
+                (rs,n) -> rs.getString(1), tenantId);
+        boolean headMatches = heads.isEmpty() ? rows.isEmpty()
+                : expectedHead.equals(heads.getFirst());
         Integer legacy = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM agent_security_audit WHERE tenant_id=? AND event_hash IS NULL",
                 Integer.class, tenantId);
-        boolean headMatches = expectedHead.equals(head);
         return Map.of("valid", headMatches && legacy == 0, "chainValid", headMatches,
                 "legacyUnchainedEvents", legacy == null ? 0 : legacy,
                 "verifiedEvents", rows.size(), "headMatches", headMatches);
