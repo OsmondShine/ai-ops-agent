@@ -10,6 +10,9 @@ import com.example.aiops.tool.OpsAiTools;
 import com.example.aiops.tool.ToolExecutor;
 import com.example.aiops.tool.ToolRegistry;
 import com.example.aiops.tool.ToolRiskLevel;
+import com.example.aiops.security.ApprovalGrant;
+import com.example.aiops.security.ApprovalRequiredException;
+import com.example.aiops.security.ApprovalService;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
@@ -45,12 +48,23 @@ public class AgentExecutionEngine {
     private final ToolResultSanitizer sanitizer;
     private final JsonMapper jsonMapper;
     private final ExecutorService llmExecutor;
+    private final ApprovalService approvalService;
 
     public AgentExecutionEngine(LlmClient llmClient, ToolExecutor toolExecutor,
             ToolRegistry toolRegistry, OpsAiTools opsAiTools,
             AgentRunPersistenceService persistence, AgentRunLifecycleService lifecycle, AgentProperties properties,
             ToolResultSanitizer sanitizer, JsonMapper jsonMapper,
             @Qualifier("llmCallExecutor") ExecutorService llmExecutor) {
+        this(llmClient, toolExecutor, toolRegistry, opsAiTools, persistence, lifecycle, properties,
+                sanitizer, jsonMapper, llmExecutor, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public AgentExecutionEngine(LlmClient llmClient, ToolExecutor toolExecutor,
+            ToolRegistry toolRegistry, OpsAiTools opsAiTools,
+            AgentRunPersistenceService persistence, AgentRunLifecycleService lifecycle, AgentProperties properties,
+            ToolResultSanitizer sanitizer, JsonMapper jsonMapper,
+            @Qualifier("llmCallExecutor") ExecutorService llmExecutor, ApprovalService approvalService) {
         this.llmClient = llmClient;
         this.toolExecutor = toolExecutor;
         this.toolRegistry = toolRegistry;
@@ -61,6 +75,7 @@ public class AgentExecutionEngine {
         this.sanitizer = sanitizer;
         this.jsonMapper = jsonMapper;
         this.llmExecutor = llmExecutor;
+        this.approvalService = approvalService;
     }
 
     public String execute(String runId, ToolExecutionContext context, String systemPrompt,
@@ -162,16 +177,21 @@ public class AgentExecutionEngine {
                     rejectCall(runId, messages, call, "Tool is not registered");
                     continue;
                 }
-                if (tool.descriptor().riskLevel() != ToolRiskLevel.READ_ONLY) {
-                    throw new SecurityException("Runtime only permits READ_ONLY tools");
+                if (tool.descriptor().riskLevel() != ToolRiskLevel.READ_ONLY && approvalService == null) {
+                    throw new SecurityException("Approval governance is unavailable; non-read-only tools are disabled");
                 }
 
                 String result;
                 try {
                     lifecycle.checkpoint(runId, deadline);
-                    Map<String,Object> raw = toolExecutor.execute(call.name(), arguments, context, call.id());
+                    ApprovalGrant grant = approvalService == null ? null
+                            : approvalService.authorizeOrRequest(runId, context, call.id(),
+                                    tool.descriptor(), arguments);
+                    Map<String,Object> raw = toolExecutor.execute(call.name(), arguments, context, call.id(), grant);
                     lifecycle.checkpoint(runId, deadline);
                     result = sanitizer.sanitize(raw, properties.getMaxToolResultBytes());
+                } catch (ApprovalRequiredException ex) {
+                    throw ex;
                 } catch (com.example.aiops.persistence.RunCancelledException
                          | com.example.aiops.persistence.RunTimedOutException ex) {
                     throw ex;

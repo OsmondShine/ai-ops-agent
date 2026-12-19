@@ -44,7 +44,7 @@ AI Ops Agent 是基于 Java/Spring AI 的企业级智能运维诊断系统。用
 - Iteration 1 已接入 MySQL Run/Step/Message/Event 持久化和任务详情查询。
 - Iteration 3 已实现状态机、协作式取消、持久化 Run Deadline、手动/有界自动 Retry、RETRY_WAIT 退避、Attempt 链、请求幂等、Run 列表分页和启动保守恢复（同步单实例模型）。
 - Iteration 4 已实现 Outbox、RabbitMQ、Worker、Redis Lease、MySQL fencing token、异步提交 API 和过期租约恢复。
-- Iteration 5 已补充 Outbox Dead Letter、RabbitMQ quorum queue/DLQ、持久化异步 Retry、Worker Drain、全局/租户背压、租户并发配额、公平 Outbox 发布、配额 Reconciler、Micrometer 指标，以及 MySQL/RabbitMQ/Redis Testcontainers 测试。仍缺 DLQ 人工 Replay API/RBAC、OpenTelemetry 全链路 Trace 和生产告警规则。
+- Iteration 5 已补充 Outbox Dead Letter、RabbitMQ quorum queue/DLQ、持久化异步 Retry、Worker Drain、全局/租户背压、租户并发配额、公平 Outbox 发布、配额 Reconciler、Micrometer 指标，以及 MySQL/RabbitMQ/Redis Testcontainers 测试。Iteration 6 已实现风险策略、审批请求/多方决策、参数摘要绑定、审批执行授权、过期/撤销、审批 API 与安全审计；当前没有注册任何生产写工具，写工具开关默认关闭。仍缺生产身份认证 Provider、权限目录/授权管理、外部写工具幂等和补偿。
 
 ## 2. 核心架构原则
 
@@ -317,7 +317,7 @@ RAG 结果也属于不可信数据，必须进行租户/ACL 过滤，不能覆�
 | Iteration 3 | 生命周期与恢复 | 状态机、Cancel/Retry/Timeout、保守恢复、Attempt 链、幂等和分页 | 基础能力已实现（同步单实例） |
 | Iteration 4 | 分布式执行 | Outbox、MQ、Worker、Redis Lease、fencing token、租约恢复 | 核心已实现 |
 | Iteration 5 | 分布式可靠性与生产化治理 | DLQ、异步 Retry、Drain、背压、租户公平、指标与故障测试 | 核心已实现 |
-| Iteration 6 | 安全治理与审批 | 风险策略、审批工作流、审计、生产写操作保护 | 规划中 |
+| Iteration 6 | 安全治理与审批 | 风险策略、审批工作流、双人审批、参数绑定、审计与执行保护 | 核心已实现 |
 | Iteration 7 | 企业级 RAG | 知识入库、向量/混合检索、ACL、重排和引用 | 规划中 |
 | Iteration 8 | 可观测性与运营 | OTel、指标、成本、质量评估、反馈闭环 | 规划中 |
 
@@ -368,9 +368,16 @@ RAG 结果也属于不可信数据，必须进行租户/ACL 过滤，不能覆�
 
 详细设计：[Iteration 5 — 分布式可靠性](./iterations/ITERATION-5-DISTRIBUTED-RELIABILITY.md)
 
-### Iteration 6 — 安全治理与审批（规划中）
+### Iteration 6 — 安全治理与审批（核心已实现）
 
-详细设计：[安全治理与人工审批](./SECURITY-AND-APPROVAL.md)
+- WRITE / DESTRUCTIVE 风险策略；写工具、生产写、破坏性工具默认关闭。
+- 审批请求绑定 tenant / Run / Tool Call ID / 工具名 / 参数 SHA-256 / 策略版本。
+- WAITING_APPROVAL 暂停 Run；审批通过后经 Outbox 重新入队，执行时再次消费精确匹配的一次性授权。
+- 审批人与请求人隔离；破坏性操作要求两名不同审批人；生产审批需要额外权限。
+- 审批拒绝、过期、撤销、批准、授权消费均有持久化事件和安全审计。
+- 当前没有注册生产写工具；审批能力不代表已经开放生产变更。
+
+详细设计：[安全治理与人工审批](./SECURITY-AND-APPROVAL.md)；实现说明：[Iteration 6](./iterations/ITERATION-6-SECURITY-APPROVAL.md)
 
 ### Iteration 7 — 企业级 RAG（规划中）
 
@@ -432,7 +439,7 @@ com.example.aiops
 
 ## 13. 当前基线与 AI 接续提示
 
-当前代码基线以当前目标分支为准：feature/iteration-5-production-reliability。Iteration 1-5 核心能力已实现；Iteration 5 的 DLQ 人工 Replay API/RBAC、OpenTelemetry 全链路 Trace 和生产告警仍未完成。最终 DoD 以最新分支 HEAD 的 Maven Verify 和集成测试结果为准。
+当前代码基线以当前目标分支为准：feature/iteration-5-production-reliability。Iteration 1-6 核心能力已实现；Iteration 5 的 DLQ 人工 Replay API/RBAC、OpenTelemetry 全链路 Trace 和生产告警仍未完成。Iteration 6 尚未提供生产认证 Provider 或任何真实生产写工具。最终 DoD 以最新分支 HEAD 的 Maven Verify 和集成测试结果为准。
 
 推荐 AI 接续提示：
 

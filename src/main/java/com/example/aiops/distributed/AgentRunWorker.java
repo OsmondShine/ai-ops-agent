@@ -4,6 +4,7 @@ import com.example.aiops.agent.runtime.AgentExecutionEngine;
 import com.example.aiops.context.ToolExecutionContext;
 import com.example.aiops.persistence.RunCancelledException;
 import com.example.aiops.persistence.RunTimedOutException;
+import com.example.aiops.security.ApprovalRequiredException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
@@ -121,7 +122,10 @@ public class AgentRunWorker {
             metrics.workerSucceeded();
         } catch(Exception ex) {
             log.error("Distributed Agent run failed: runId={}, error={}",runId,ex.getClass().getSimpleName(),ex);
-            if (ex instanceof RunCancelledException) {
+            if (ex instanceof ApprovalRequiredException approval) {
+                log.info("Worker suspended Run for human approval: runId={}, approvalId={}",
+                        runId, approval.approvalId());
+            } else if (ex instanceof RunCancelledException) {
                 metrics.workerCancelled();
             } else if (ex instanceof RunTimedOutException) {
                 metrics.workerTimedOut();

@@ -2,6 +2,7 @@ package com.example.aiops.tool;
 
 import com.example.aiops.context.ToolExecutionContext;
 import com.example.aiops.persistence.AgentRunPersistenceService;
+import com.example.aiops.security.ApprovalGrant;
 import com.example.aiops.persistence.AgentRunPersistenceService.StepRef;
 import com.example.aiops.util.OpsLogContext;
 import java.time.Duration;
@@ -56,13 +57,22 @@ public class ToolExecutor {
                                        Map<String, Object> arguments,
                                        ToolExecutionContext context,
                                        String toolCallId) {
+        return execute(toolName, arguments, context, toolCallId, null);
+    }
+
+    public Map<String, Object> execute(String toolName,
+                                       Map<String, Object> arguments,
+                                       ToolExecutionContext context,
+                                       String toolCallId,
+                                       ApprovalGrant approvalGrant) {
         AgentTool tool = registry.getRequired(toolName);
         ToolDescriptor descriptor = tool.descriptor();
 
-        if (descriptor.riskLevel() != ToolRiskLevel.READ_ONLY) {
-            log.error("Blocked non read-only tool: name={}, taskId={}, risk={}",
+        if (descriptor.riskLevel() != ToolRiskLevel.READ_ONLY
+                && (approvalGrant == null || !approvalGrant.matches(context.taskId(), toolCallId, toolName))) {
+            log.error("Blocked non read-only tool without exact approval grant: name={}, taskId={}, risk={}",
                     toolName, context.taskId(), descriptor.riskLevel());
-            throw new SecurityException("This runtime only allows READ_ONLY tools: " + toolName);
+            throw new SecurityException("A matching human approval is required for tool: " + toolName);
         }
 
         if (!context.permissions().containsAll(descriptor.requiredPermissions())) {

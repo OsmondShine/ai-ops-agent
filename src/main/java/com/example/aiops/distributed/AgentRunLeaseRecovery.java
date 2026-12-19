@@ -38,7 +38,7 @@ public class AgentRunLeaseRecovery {
                 SELECT run_id,status,tenant_id,tenant_slot_acquired,recovery_count,
                        (deadline_at IS NOT NULL AND deadline_at<=CURRENT_TIMESTAMP(6)) deadline_expired
                   FROM agent_run
-                 WHERE status IN ('RUNNING','CANCEL_REQUESTED') AND lease_until IS NOT NULL
+                 WHERE status IN ('RUNNING','CANCEL_REQUESTED','WAITING_APPROVAL') AND lease_until IS NOT NULL
                    AND lease_until<=CURRENT_TIMESTAMP(6)
                  ORDER BY lease_until LIMIT 50 FOR UPDATE SKIP LOCKED
                 """,(rs,n)->new ExpiredRun(rs.getString("run_id"),rs.getString("status"),
@@ -46,6 +46,22 @@ public class AgentRunLeaseRecovery {
                 rs.getBoolean("deadline_expired"),rs.getInt("recovery_count")));
         for(ExpiredRun item:expired){
             String runId=item.runId();
+            if ("WAITING_APPROVAL".equals(item.status())) {
+                int released = jdbc.update("""
+                        UPDATE agent_run SET lease_owner=NULL,lease_until=NULL,heartbeat_at=NULL,
+                               tenant_slot_acquired=0,version=version+1
+                         WHERE run_id=? AND status='WAITING_APPROVAL'
+                           AND lease_until<=CURRENT_TIMESTAMP(6)
+                        """, runId);
+                if (released == 1) {
+                    releaseTenantSlot(item);
+                    jdbc.update("""
+                            INSERT INTO agent_event(run_id,event_type,event_payload)
+                            VALUES(?,'APPROVAL_WORKER_LEASE_RELEASED',JSON_OBJECT('approvalRemainsPending',true))
+                            """, runId);
+                }
+                continue;
+            }
             if("CANCEL_REQUESTED".equals(item.status())){
                 int cancelled=jdbc.update("""
                         UPDATE agent_run SET status='CANCELLED',lease_owner=NULL,lease_until=NULL,heartbeat_at=NULL,

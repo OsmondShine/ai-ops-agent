@@ -78,7 +78,7 @@ public class AgentRunLeaseService {
                         rs.getBoolean("tenant_slot_acquired")), runId, owner, token);
         if (rows.isEmpty()) return;
         LeaseReleaseRow row = rows.getFirst();
-        if (!List.of("SUCCEEDED","FAILED","CANCELLED","TIMED_OUT","RETRY_WAIT","QUEUED").contains(row.status())) return;
+        if (!List.of("SUCCEEDED","FAILED","CANCELLED","TIMED_OUT","RETRY_WAIT","QUEUED","WAITING_APPROVAL").contains(row.status())) return;
         jdbc.update("""
                 UPDATE agent_run SET lease_owner=NULL,lease_until=NULL,heartbeat_at=NULL,
                        tenant_slot_acquired=0

@@ -35,7 +35,7 @@ public class AgentRunLifecycleService {
         if (current.terminal() || current == AgentRunStatus.FAILED || current == AgentRunStatus.TIMED_OUT) return false;
         if (current == AgentRunStatus.CANCEL_REQUESTED) return true;
         AgentRunStatus target = current == AgentRunStatus.PENDING || current == AgentRunStatus.QUEUED
-                || current == AgentRunStatus.RETRY_WAIT
+                || current == AgentRunStatus.RETRY_WAIT || current == AgentRunStatus.WAITING_APPROVAL
                 ? AgentRunStatus.CANCELLED : AgentRunStatus.CANCEL_REQUESTED;
         current.requireTransitionTo(target);
         int changed = jdbc.update("""
@@ -44,6 +44,13 @@ public class AgentRunLifecycleService {
                        version=version+1
                  WHERE run_id=? AND status=?
                 """, target.name(), target.name(), runId, current.name());
+        if (changed == 1 && current == AgentRunStatus.WAITING_APPROVAL) {
+            jdbc.update("UPDATE agent_approval_request SET status='REVOKED' WHERE run_id=? AND status='PENDING'", runId);
+            jdbc.update("""
+                    INSERT INTO agent_security_audit(tenant_id,actor_user_id,action,resource_id,details_json)
+                    VALUES(?,?, 'APPROVAL_REVOKED', ?, JSON_OBJECT('reason','run_cancelled'))
+                    """, tenantId, userId, runId);
+        }
         if (changed == 1) appendEvent(runId,
                 target == AgentRunStatus.CANCELLED ? "RUN_CANCELLED" : "RUN_CANCEL_REQUESTED", Map.of());
         return changed == 1;

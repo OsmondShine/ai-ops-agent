@@ -1,64 +1,108 @@
-# AI Ops Agent — 安全治理与人工审批设计
+# AI Ops Agent — 安全治理与人工审批
 
-> 状态：目标设计，按迭代逐步实现。  
+> 状态：Iteration 6 核心审批工作流已实现；真实生产写工具仍未开放。  
 > 主文档：[AI Ops Agent 架构主文档](./AI-OPS-AGENT-ARCHITECTURE.md)。
 
-## 1. 安全目标
+## 1. 安全边界
 
-LLM 不直接拥有系统权限。模型只能提出 Tool Call；Java Runtime 必须独立验证调用者身份、工具权限、风险策略、参数范围、审批结果和执行预算。
+LLM 只生成 Tool Call 候选。Java Runtime 对身份、租户、权限、风险、审批、参数摘要和执行许可做确定性检查。模型提示词不是安全控制；模型不能批准自己的操作。
 
-## 2. 分层安全控制
+当前注册工具仍然全部只读。未来新增 WRITE / DESTRUCTIVE 工具时，必须显式声明 riskLevel 和 requiredPermissions；不得把工具直接加入 Registry 就视为允许执行。
 
-1. Authentication：识别真实用户或服务身份。
-2. Tenant Context：构造可信 tenant/user/environment。
-3. Scope：限制 service、namespace、cluster、time range 等资源范围。
-4. Tool Registry：仅允许注册的工具。
-5. Schema Validation：拒绝额外字段、越界参数和非法格式。
-6. Permission：校验工具所需权限。
-7. Risk Policy：区分 READ_ONLY / WRITE / DESTRUCTIVE。
-8. Approval：高风险或生产变更需要人工审批。
-9. Executor：受控执行、超时、并发和幂等。
-10. Audit：记录谁在什么上下文下提出、批准和执行了什么。
+## 2. 风险策略
 
-## 3. 目标审批流程
+| 风险 | 行为 | 审批 |
+|---|---|---|
+| READ_ONLY | 走现有只读执行链 | 不需要 |
+| WRITE | 写工具开关开启后才能申请审批 | 1 名不同于请求人的审批人 |
+| DESTRUCTIVE | 破坏性工具开关开启后才能申请审批 | 2 名不同审批人 |
+| 任意风险 + prod | 生产写开关开启后才能申请审批 | 额外要求 OPS_APPROVAL_PROD_APPROVE |
+
+所有开关默认 false：
+- AGENT_WRITE_TOOLS_ENABLED
+- AGENT_PRODUCTION_WRITE_ENABLED
+- AGENT_DESTRUCTIVE_TOOLS_ENABLED
+
+人工审批依赖分布式执行，因此 ops.agent.distributed.enabled 也必须开启；同步模式下写工具一律拒绝。
+
+## 3. 精确审批绑定
+
+每条审批绑定：
+- tenant_id、run_id、requester_user_id
+- tool_call_id、tool_name、risk_level
+- environment、target_resource
+- argument_digest（SHA-256）
+- policy_version
+- required_approvals、expires_at
+
+审批摘要不保存原始敏感参数。审批展示使用 sanitized_arguments，对 password / secret / token / authorization / apiKey / privateKey 等字段脱敏；参数摘要用于精确比对。
+
+审批通过不等于立即执行。Run 重新入队后，Agent Runtime 必须再次收到同一 toolCallId、工具名和参数；ApprovalService 才能将 APPROVED 原子消费为 CONSUMED 并签发仅在进程内使用的 ApprovalGrant。参数、Tool Call ID、工具名或策略版本变化均不能复用原审批。
+
+如果模型重试后未生成相同 Tool Call，Runtime 会阻止执行并要求新的审批，不会放宽绑定规则。
+
+## 4. 生命周期
 
 ~~~text
-LLM proposes ToolCall
-  → Java validates tool + arguments
-  → RiskPolicy says APPROVAL_REQUIRED
-  → create ApprovalRequest
-  → Run enters WAITING_APPROVAL
-  → notify authorized approver
-  → approve / reject / expire
-  → revalidate caller scope + policy
-  → controlled ToolExecutor
-  → persist result + audit event
+RUNNING
+  -> request WRITE / DESTRUCTIVE Tool Call
+  -> persist ApprovalRequest + APPROVAL_REQUESTED audit/event
+  -> WAITING_APPROVAL; Worker releases lease and tenant slot
+  -> approver decision(s)
+       ├── REJECTED -> Run FAILED
+       ├── EXPIRED  -> Run FAILED
+       ├── all approvals received -> Run QUEUED + Outbox PENDING
+       └── requester cancellation -> CANCELLED + approval REVOKED
+  -> Worker re-executes the Run
+  -> exact approval binding matched and consumed once
+  -> ToolExecutor requires ApprovalGrant for non-READ_ONLY tools
 ~~~
 
-审批通过不意味着无条件执行。真正执行时必须重新验证权限、资源范围、参数和策略版本，防止审批后环境或权限发生变化。
+Worker 在 WAITING_APPROVAL 时 ACK 当前消息并释放 Lease；审批完成后通过原 Outbox 记录重新发布。审批过期调度仅在分布式调度启用时运行。
 
-## 4. 审批记录建议字段
+## 5. 审批权限
 
-- approval_id、run_id、step_id、tool_call_id。
-- requester、approver、tenant_id。
-- tool_name、risk_level、target_resource。
-- argument_digest / sanitized_arguments。
-- policy_version、approval_status。
-- requested_at、expires_at、decided_at、decision_reason。
-- execution_id、execution_status、result_digest。
+调用者身份和权限必须来自服务端可信的 OpsCallerContextProvider：
+- OPS_APPROVAL_REVIEW：查看租户内审批列表。
+- OPS_APPROVAL_APPROVE：批准 WRITE。
+- OPS_APPROVAL_REJECT：拒绝审批。
+- OPS_APPROVAL_PROD_APPROVE：批准生产环境操作。
+- OPS_APPROVAL_DESTRUCTIVE_APPROVE：批准破坏性操作。
 
-敏感原始参数不应进入审批通知和普通审计日志。
+请求人不得批准或拒绝自己的请求。DESTRUCTIVE 要求两个不同的 approver_user_id。审批决策按 tenant 隔离，重复投票不增加计数。
 
-## 5. 关键防护要求
+当前仓库的 LocalOpsCallerContextProvider 仅供非 production Profile 本地开发；部署生产环境前必须接入真实认证 Provider。权限字符串必须由服务端身份系统产生，不能信任 HTTP 请求体或模型输出。
 
-- Prompt Injection：工具结果和 RAG 内容是数据，不是指令。
-- SSRF：限制目标 URL、IP 段、协议和重定向。
-- 凭证：使用 Secret Manager / 环境注入，不进入 Prompt、日志和数据库明文。
-- 多租户：数据源查询层执行租户过滤。
-- 审批防重放：审批绑定精确 Tool Call、参数摘要、资源和策略版本。
-- 审计：记录拒绝、审批、执行、失败、取消和人工介入。
-- 高风险操作：默认关闭，必须显式启用并配置审批策略。
+## 6. API
 
-## 6. 当前实现边界
+- GET /api/ops/agent/approvals?status=PENDING&limit=50
+- POST /api/ops/agent/approvals/{approvalId}/approve
+- POST /api/ops/agent/approvals/{approvalId}/reject
 
-当前仓库主要实现只读工具风险检查和权限校验，尚未实现完整审批工作流或生产写操作。本文描述目标设计，不代表当前已有审批能力。
+列表仅允许有 OPS_APPROVAL_REVIEW 的租户审批人查看租户全量记录；普通请求人只能查看自己发起的记录。决策 API 使用当前服务端调用者上下文，不接受客户端传入 approverId / tenantId。
+
+## 7. 持久化与审计
+
+Migration V7 新增：
+- agent_approval_request：审批快照、参数摘要、状态和期限。
+- agent_approval_decision：每个审批人唯一决策记录。
+- agent_security_audit：追加式安全审计事件。
+
+审批请求、决策、Run 状态和 Outbox 调度在本地 MySQL 事务中提交。审计详情不包含原始参数和凭证。拒绝、过期、撤销、投票、最终批准、授权消费均写入安全审计与 Run Event。
+
+## 8. 安全与可靠性约束
+
+- ApprovalGrant 仅由 ApprovalService 创建，ToolExecutor 对非只读工具强制要求 grant。
+- grant 绑定 Run / Tool Call ID / toolName；ApprovalService 在签发 grant 前已验证 argument_digest 和 policy_version。
+- 审批只消费一次。进程在消费授权后、外部写入前崩溃时，不会自动重放；必须人工核查外部结果后重新发起。这是当前保守的 fail-closed 策略。
+- 数据库 fencing token 只保护数据库写入，不能撤销已发出的外部请求。
+- 真正写工具上线前必须实现外部幂等键、执行回执、超时后结果核查、补偿/回滚方案和资源级授权。
+
+## 9. 尚未实现
+
+- 生产级认证 / OIDC / SSO / 服务身份映射与权限管理 API。
+- 审批通知渠道、Web UI、审批委托和审批 SLA 报表。
+- 更细的策略 DSL、动态策略发布和策略变更审批。
+- 真实写工具及其外部幂等、回执和补偿协议。
+- 审批授权消费后的异常恢复 / 人工核查 UI。
+- OpenTelemetry 全链路 Trace 与告警规则。

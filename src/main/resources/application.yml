@@ -78,6 +78,13 @@ management:
         http.server.requests: 50ms,100ms,200ms,500ms,1s,3s,10s
 ops:
   agent:
+    security:
+      write-tools-enabled: ${AGENT_WRITE_TOOLS_ENABLED:false}
+      production-write-enabled: ${AGENT_PRODUCTION_WRITE_ENABLED:false}
+      destructive-tools-enabled: ${AGENT_DESTRUCTIVE_TOOLS_ENABLED:false}
+      approval-ttl-seconds: ${AGENT_APPROVAL_TTL_SECONDS:1800}
+      expiry-poll-millis: ${AGENT_APPROVAL_EXPIRY_POLL_MILLIS:30000}
+      policy-version: ${AGENT_SECURITY_POLICY_VERSION:v1}
     max-lookback-minutes: 120
     default-lookback-minutes: 30
     max-llm-iterations: 8
