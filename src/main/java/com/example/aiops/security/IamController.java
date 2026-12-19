@@ -55,7 +55,8 @@ public class IamController {
     @PutMapping("/users/{userId}/scopes")
     public Map<String,String> replaceScopes(@PathVariable String userId,
             @Valid @RequestBody ReplaceScopesRequest request) {
-        rbac.replaceScopes(callers.current(),userId,request.scopes());
+        rbac.replaceScopes(callers.current(),userId,request.scopes().stream()
+                .map(scope -> new RbacService.ScopeGrant(scope.scopeType(),scope.scopeValue())).toList());
         return Map.of("userId",userId,"status","UPDATED");
     }
 

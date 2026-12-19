@@ -61,8 +61,8 @@ public class OpsAgentController {
             produces = MediaType.APPLICATION_JSON_VALUE)
     public AgentResponse diagnose(@Valid @RequestBody AgentRequest request,
                                    @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
-        ToolExecutionContext caller = contextProvider.current();
-        permissions.require(caller, "OPS_AGENT_EXECUTE");
+        ToolExecutionContext authenticatedCaller = contextProvider.current();
+        permissions.require(authenticatedCaller, "OPS_AGENT_EXECUTE");
         try {
             return agentExecutor.execute(request, null, idempotencyKey);
         } catch (AgentRunAlreadySubmittedException duplicate) {
