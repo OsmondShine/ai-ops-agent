@@ -45,7 +45,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
         "ops.agent.distributed.enabled=true"
 })
 @Import({AgentRunSubmitService.class, AgentRunLeaseService.class, ToolRiskPolicy.class,
-        ApprovalService.class, AgentApprovalIntegrationTest.JacksonTestConfiguration.class})
+        ApprovalService.class, SecurityAuditService.class, AgentApprovalIntegrationTest.JacksonTestConfiguration.class})
 class AgentApprovalIntegrationTest {
     @Container
     static final MySQLContainer MYSQL = new MySQLContainer("mysql:8.4")

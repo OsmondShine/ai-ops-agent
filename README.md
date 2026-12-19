@@ -13,6 +13,7 @@
 - [Iteration 4 — 分布式 Worker](docs/architecture/iterations/ITERATION-4-DISTRIBUTED-WORKERS.md)
 - [Iteration 5 — 分布式可靠性与生产化治理](docs/architecture/iterations/ITERATION-5-DISTRIBUTED-RELIABILITY.md)
 - [安全治理与人工审批](docs/architecture/SECURITY-AND-APPROVAL.md)
+- [Iteration 7 — 生产身份认证、RBAC 与安全审计](docs/architecture/iterations/ITERATION-7-IDENTITY-RBAC-AUDIT.md)
 - [企业级 RAG 设计](docs/architecture/RAG-DESIGN.md)
 
 
@@ -328,12 +329,17 @@ docker compose -f local-dev/docker-compose.yml --profile distributed up -d redis
 
 启用分布式模式前应用 Flyway V6 migration。详见 [Iteration 5 设计与实现](docs/architecture/iterations/ITERATION-5-DISTRIBUTED-RELIABILITY.md)。仍未完成 DLQ 人工 Replay API/RBAC、OpenTelemetry 全链路 Trace 和生产告警规则。
 
-## 13. 后续扩展
+## 13. Iteration 7：生产身份认证、RBAC 与安全审计
 
-1. Iteration 6：安全治理与人工审批。
-2. Iteration 7：企业级 RAG。
-3. Iteration 8：OpenTelemetry、质量评估、成本治理与运营反馈闭环。
+Iteration 7 引入 Spring Security OAuth2 Resource Server，生产 JWT 校验 Issuer / Audience / 时间声明；服务端通过租户隔离的 IAM 表解析角色、权限和 Service / Namespace / Environment scope。新增 IAM 管理 API、敏感路由 PermissionGuard、按租户串行追加的哈希链审计，以及审计完整性验证 API。生产 Profile 强制 `OPS_AUTH_MODE=jwt`；本地模拟身份仅用于 local 模式。详见 [Iteration 7 设计与实现](docs/architecture/iterations/ITERATION-7-IDENTITY-RBAC-AUDIT.md)。
+
+生产启用前必须由 DBA 通过受控流程引导首个 IAM Super Admin，并为应用账号撤销审计表 UPDATE / DELETE 权限；真实写工具保持关闭。
+
+## 14. 后续扩展
+
+1. Iteration 8：企业级 RAG。
+2. Iteration 9：OpenTelemetry、质量评估、成本治理与运营反馈闭环。
 
 ## 13. 重要说明
 
-本代码是可扩展的工程起点，不是生产就绪的自动运维系统。它实现了只读工具、执行前权限检查、工具超时、Java 控制的 Tool Calling 循环，以及 Iteration 1/2 的 MySQL 任务/步骤/消息/事件/Tool Call 协议持久化；尚未实现审批执行、RAG、分布式限流、OAuth2 登录和生产级审计治理。Iteration 4 分布式执行目前属于核心链路实现阶段，仍需真实基础设施故障注入测试和生产化治理；不支持 Step 级断点续跑。请先在测试环境接入真实的 Prometheus、Elasticsearch 和 Kubernetes，再考虑扩展写操作。
+本代码仍是生产化建设中的工程基线，不应直接视为自动运维生产就绪。Iteration 6 已实现审批核心工作流；Iteration 7 增加 JWT Resource Server、数据库 RBAC、资源 Scope 和哈希链审计，但仍需真实 IdP 联调、首个管理员受控引导、WORM/SIEM 归档、生产部署审查和故障演练。真实生产写工具仍未注册，写操作开关默认关闭；不支持 Step 级断点续跑。

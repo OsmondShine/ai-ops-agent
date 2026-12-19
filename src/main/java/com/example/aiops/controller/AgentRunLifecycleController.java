@@ -10,6 +10,7 @@ import com.example.aiops.persistence.AgentRunQueryService;
 import com.example.aiops.persistence.AgentRunDetailResponse;
 import com.example.aiops.persistence.AgentRunConflictException;
 import com.example.aiops.persistence.AgentRunAlreadySubmittedException;
+import com.example.aiops.security.PermissionGuard;
 import java.util.Map;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -26,20 +27,24 @@ public class AgentRunLifecycleController {
     private final OpsCallerContextProvider callerContext;
     private final AgentExecutor agentExecutor;
     private final AgentRunQueryService queryService;
+    private final PermissionGuard permissions;
 
     public AgentRunLifecycleController(AgentRunLifecycleService lifecycle,
                                        OpsCallerContextProvider callerContext,
                                        AgentExecutor agentExecutor,
-                                       AgentRunQueryService queryService) {
+                                       AgentRunQueryService queryService,
+                                       PermissionGuard permissions) {
         this.lifecycle = lifecycle;
         this.callerContext = callerContext;
         this.agentExecutor = agentExecutor;
         this.queryService = queryService;
+        this.permissions = permissions;
     }
 
     @PostMapping(value="/{taskId}/cancel", produces=MediaType.APPLICATION_JSON_VALUE)
     public Map<String, Object> cancel(@PathVariable String taskId) {
         ToolExecutionContext caller = callerContext.current();
+        permissions.require(caller, "OPS_RUN_CANCEL");
         boolean accepted = lifecycle.requestCancel(taskId, caller.tenantId(), caller.userId());
         return Map.of("taskId", taskId, "accepted", accepted,
                 "message", accepted ? "Cancellation requested; execution stops at a safe checkpoint."
@@ -49,6 +54,7 @@ public class AgentRunLifecycleController {
     public AgentResponse retry(@PathVariable String taskId,
                                @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
         ToolExecutionContext caller = callerContext.current();
+        permissions.require(caller, "OPS_RUN_RETRY");
         AgentRunDetailResponse original = queryService.getRunDetail(
                 taskId, caller.tenantId(), caller.userId());
         if (!"FAILED".equals(original.status()) && !"TIMED_OUT".equals(original.status())) {

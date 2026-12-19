@@ -71,7 +71,7 @@ Worker 在 WAITING_APPROVAL 时 ACK 当前消息并释放 Lease；审批完成�
 
 请求人不得批准或拒绝自己的请求。DESTRUCTIVE 要求两个不同的 approver_user_id。审批决策按 tenant 隔离，重复投票不增加计数。
 
-当前仓库的 LocalOpsCallerContextProvider 仅供非 production Profile 本地开发；部署生产环境前必须接入真实认证 Provider。权限字符串必须由服务端身份系统产生，不能信任 HTTP 请求体或模型输出。
+当前仓库支持两种身份模式：local 模式使用 LocalOpsCallerContextProvider，仅限开发；jwt 模式由 Spring Security OAuth2 Resource Server 验证 OIDC JWT，再由 RbacService 从租户 IAM 数据库解析权限和资源范围。production / prod Profile 强制 OPS_AUTH_MODE=jwt。JWT roles / permissions claims、HTTP 请求体和模型输出均不作为授权来源。
 
 ## 6. API
 
@@ -98,9 +98,17 @@ Migration V7 新增：
 - 数据库 fencing token 只保护数据库写入，不能撤销已发出的外部请求。
 - 真正写工具上线前必须实现外部幂等键、执行回执、超时后结果核查、补偿/回滚方案和资源级授权。
 
-## 9. 尚未实现
+## 9. Iteration 7 身份与 RBAC 接入
 
-- 生产级认证 / OIDC / SSO / 服务身份映射与权限管理 API。
+- JWT 必须具有 sub 和 tenant_id；Issuer、Audience、签名和时间声明由 Resource Server 验证。
+- 服务端 IAM 解析用户状态、角色、权限、Service / Namespace / Environment scope；没有 Environment scope 时 fail closed。
+- Agent Execute、Run Read / Cancel / Retry、Tool Catalog、Approval 和 IAM API 都有权限检查。
+- 首个 IAM Super Admin 不能通过公开 API bootstrap，必须由 DBA 受控插入；Privileged permission 的授予需要 OPS_IAM_SUPER_ADMIN。
+- 审批事件与 IAM 变更统一写入 SecurityAuditService 哈希链；旧 V7 审计行未被追溯性签名，verify 会报告 legacyUnchainedEvents。
+
+## 10. 尚未实现
+
+- OIDC Authorization Code + PKCE 浏览器登录前端、Logout UI 和 IdP 管理控制台。
 - 审批通知渠道、Web UI、审批委托和审批 SLA 报表。
 - 更细的策略 DSL、动态策略发布和策略变更审批。
 - 真实写工具及其外部幂等、回执和补偿协议。

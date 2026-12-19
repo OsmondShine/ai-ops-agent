@@ -379,11 +379,22 @@ RAG 结果也属于不可信数据，必须进行租户/ACL 过滤，不能覆�
 
 详细设计：[安全治理与人工审批](./SECURITY-AND-APPROVAL.md)；实现说明：[Iteration 6](./iterations/ITERATION-6-SECURITY-APPROVAL.md)
 
-### Iteration 7 — 企业级 RAG（规划中）
+### Iteration 7 — 生产身份认证、RBAC 与安全审计（核心实现）
+
+- OIDC JWT Resource Server：签名、Issuer、Audience、时间声明校验。
+- JWT sub / tenant_id 映射到服务端 IAM 用户；JWT roles / permissions claims 不作为授权来源。
+- Tenant-scoped Role / Permission / User Assignment 和 Service / Namespace / Environment Scope。
+- 关键 Agent、Run、Tool Catalog、Approval API 增加权限校验。
+- 按租户哈希链审计、审计验证 API、权限变更与审批审计统一落库。
+- 生产 Profile 强制 JWT 模式；首个管理员必须 DBA 受控引导。
+
+详细设计：[Iteration 7](./iterations/ITERATION-7-IDENTITY-RBAC-AUDIT.md)。
+
+### Iteration 8 — 企业级 RAG（规划中）
 
 详细设计：[RAG 设计](./RAG-DESIGN.md)
 
-### Iteration 8 — 可观测性与运营（规划中）
+### Iteration 9 — 可观测性与运营（规划中）
 
 - OpenTelemetry Trace 关联 Run、LLM、Tool 和外部 HTTP。
 - Micrometer 指标：成功率、失败率、时延、Token、成本、工具调用数。
@@ -439,7 +450,7 @@ com.example.aiops
 
 ## 13. 当前基线与 AI 接续提示
 
-当前代码基线以当前目标分支为准：feature/iteration-5-production-reliability。Iteration 1-6 核心能力已实现；Iteration 5 的 DLQ 人工 Replay API/RBAC、OpenTelemetry 全链路 Trace 和生产告警仍未完成。Iteration 6 尚未提供生产认证 Provider 或任何真实生产写工具。最终 DoD 以最新分支 HEAD 的 Maven Verify 和集成测试结果为准。
+当前代码基线以当前目标分支为准：feature/iteration-7-identity-rbac-audit。Iteration 1-7 核心能力持续演进；Iteration 5 的 DLQ 人工 Replay 管理、OpenTelemetry 全链路 Trace 和生产告警仍未完成。Iteration 7 已实现 JWT Resource Server、Tenant-scoped RBAC、资源 Scope 和哈希链审计；生产 IdP 联调、首个管理员引导和 WORM/SIEM 归档仍需部署前完成。真实生产写工具未开放。最终 DoD 以最新分支 HEAD 的 Maven Verify 和集成测试结果为准。
 
 推荐 AI 接续提示：
 

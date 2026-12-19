@@ -5,6 +5,7 @@ import com.example.aiops.agent.AgentRequest;
 import com.example.aiops.agent.AgentResponse;
 import com.example.aiops.context.OpsCallerContextProvider;
 import com.example.aiops.context.ToolExecutionContext;
+import com.example.aiops.security.PermissionGuard;
 import com.example.aiops.config.properties.AgentProperties;
 import com.example.aiops.distributed.AgentRunSubmitService;
 import java.time.Instant;
@@ -39,24 +40,29 @@ public class OpsAgentController {
     private final AgentRunSubmitService submitService;
     private final AgentProperties properties;
     private final boolean distributedEnabled;
+    private final PermissionGuard permissions;
 
     public OpsAgentController(AgentExecutor agentExecutor,
                               AgentRunQueryService runQueryService,
                               OpsCallerContextProvider contextProvider,
                               AgentRunSubmitService submitService, AgentProperties properties,
-                              @Value("${ops.agent.distributed.enabled:false}") boolean distributedEnabled) {
+                              @Value("${ops.agent.distributed.enabled:false}") boolean distributedEnabled,
+                              PermissionGuard permissions) {
         this.agentExecutor = agentExecutor;
         this.runQueryService = runQueryService;
         this.contextProvider = contextProvider;
         this.submitService = submitService;
         this.properties = properties;
         this.distributedEnabled = distributedEnabled;
+        this.permissions = permissions;
     }
 
     @PostMapping(value = "/diagnose", consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
     public AgentResponse diagnose(@Valid @RequestBody AgentRequest request,
                                    @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
+        ToolExecutionContext caller = contextProvider.current();
+        permissions.require(caller, "OPS_AGENT_EXECUTE");
         try {
             return agentExecutor.execute(request, null, idempotencyKey);
         } catch (AgentRunAlreadySubmittedException duplicate) {
@@ -83,6 +89,7 @@ public class OpsAgentController {
         if (!distributedEnabled) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                 "Distributed execution is disabled; set AGENT_DISTRIBUTED_ENABLED=true");
         ToolExecutionContext caller = contextProvider.current();
+        permissions.require(caller, "OPS_AGENT_EXECUTE");
         caller.requireService(request.serviceName());
         int lookback = request.lookbackMinutes() == null
                 ? properties.getDefaultLookbackMinutes() : request.lookbackMinutes();
@@ -106,6 +113,7 @@ public class OpsAgentController {
             @RequestParam(defaultValue = "20") int size,
             @RequestParam(required = false) String status) {
         ToolExecutionContext caller = contextProvider.current();
+        permissions.require(caller, "OPS_RUN_READ");
         return runQueryService.listRuns(caller.tenantId(), caller.userId(), status, page, size);
     }
 
@@ -116,6 +124,7 @@ public class OpsAgentController {
     @GetMapping(value = "/{taskId}", produces = MediaType.APPLICATION_JSON_VALUE)
     public AgentRunDetailResponse getTask(@PathVariable String taskId) {
         ToolExecutionContext caller = contextProvider.current();
+        permissions.require(caller, "OPS_RUN_READ");
         return runQueryService.getRunDetail(taskId, caller.tenantId(), caller.userId());
     }
 }

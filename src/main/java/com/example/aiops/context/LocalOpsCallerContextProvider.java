@@ -1,11 +1,11 @@
 package com.example.aiops.context;
 
 import com.example.aiops.config.properties.LocalContextProperties;
-import org.springframework.context.annotation.Profile;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 @Component
-@Profile("!production")
+@ConditionalOnProperty(name="ops.agent.security.auth-mode",havingValue="local",matchIfMissing=true)
 public class LocalOpsCallerContextProvider implements OpsCallerContextProvider {
 
     private final LocalContextProperties properties;

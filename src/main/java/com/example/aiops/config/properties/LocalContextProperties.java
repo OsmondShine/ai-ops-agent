@@ -12,7 +12,7 @@ public class LocalContextProperties {
     private String tenantId = "demo-tenant";
     private String userId = "local-developer";
     private String environment = "dev";
-    private String permissions = "OPS_METRICS_READ,OPS_LOGS_READ,OPS_K8S_READ";
+    private String permissions = "OPS_AGENT_EXECUTE,OPS_RUN_READ,OPS_RUN_CANCEL,OPS_RUN_RETRY,OPS_TOOL_CATALOG_READ,OPS_METRICS_READ,OPS_LOGS_READ,OPS_K8S_READ";
     private String allowedNamespaces = "default";
     private String allowedServices = "gateway,auth-service,video-list,ticket-order";
 

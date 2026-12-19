@@ -28,13 +28,16 @@ public class ApprovalService {
     private final JdbcTemplate jdbc;
     private final JsonMapper json;
     private final ToolRiskPolicy policy;
+    private final SecurityAuditService securityAudit;
     private final long ttlSeconds;
 
     public ApprovalService(JdbcTemplate jdbc, JsonMapper json, ToolRiskPolicy policy,
+            SecurityAuditService securityAudit,
             @Value("${ops.agent.security.approval-ttl-seconds:1800}") long ttlSeconds) {
         this.jdbc = jdbc;
         this.json = json;
         this.policy = policy;
+        this.securityAudit = securityAudit;
         this.ttlSeconds = Math.max(60, Math.min(ttlSeconds, 86400));
     }
 
@@ -291,10 +294,7 @@ public class ApprovalService {
     }
 
     private void audit(String tenantId, String actor, String action, String approvalId, Object details) {
-        jdbc.update("""
-                INSERT INTO agent_security_audit(tenant_id,actor_user_id,action,resource_id,details_json)
-                VALUES(?,?,?,?,CAST(? AS JSON))
-                """, tenantId, actor, action, approvalId, jsonText(details));
+        securityAudit.append(tenantId, actor, action, approvalId, details);
     }
 
     private String digest(String toolName, Map<String, Object> arguments) {
