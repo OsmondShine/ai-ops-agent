@@ -5,6 +5,7 @@ import com.example.aiops.context.ToolExecutionContext;
 import com.example.aiops.persistence.RunCancelledException;
 import com.example.aiops.persistence.RunTimedOutException;
 import com.example.aiops.security.ApprovalRequiredException;
+import com.example.aiops.security.RbacService;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
@@ -43,6 +44,8 @@ public class AgentRunWorker {
     private final AgentExecutionEngine engine;
     private final JdbcTemplate jdbc;
     private final JsonMapper json;
+    private final RbacService rbac;
+    private final String authMode;
     private final int maxRetries;
     private final long retryInitialMillis;
     private final long retryMaxMillis;
@@ -53,14 +56,16 @@ public class AgentRunWorker {
     public AgentRunWorker(RedisWorkerLease redisLease,AgentRunLeaseService leaseService,
                           AgentDistributedRetryService retryService,AgentDistributedRetryPolicy retryPolicy,
                           WorkerDrainLifecycle drain,DistributedRuntimeMetrics metrics,
-                          AgentExecutionEngine engine,JdbcTemplate jdbc,JsonMapper json,
+                          AgentExecutionEngine engine,JdbcTemplate jdbc,JsonMapper json,RbacService rbac,
+                          @Value("${ops.agent.security.auth-mode:local}") String authMode,
                           @Value("${ops.agent.distributed.lease-ttl-seconds:30}") long leaseTtlSeconds,
                           @Value("${ops.agent.distributed.max-retries:2}") int maxRetries,
                           @Value("${ops.agent.distributed.retry-initial-delay-millis:1000}") long retryInitialMillis,
                           @Value("${ops.agent.distributed.retry-max-delay-millis:30000}") long retryMaxMillis) {
         this.redisLease=redisLease;this.leaseService=leaseService;this.retryService=retryService;
         this.retryPolicy=retryPolicy;this.drain=drain;this.metrics=metrics;this.engine=engine;
-        this.jdbc=jdbc;this.json=json;this.leaseTtl=Duration.ofSeconds(Math.max(20,leaseTtlSeconds));
+        this.jdbc=jdbc;this.json=json;this.rbac=rbac;this.authMode=authMode;
+        this.leaseTtl=Duration.ofSeconds(Math.max(20,leaseTtlSeconds));
         this.maxRetries=Math.max(0,Math.min(5,maxRetries));
         this.retryInitialMillis=Math.max(100,retryInitialMillis);
         this.retryMaxMillis=Math.max(this.retryInitialMillis,retryMaxMillis);
@@ -114,8 +119,24 @@ public class AgentRunWorker {
             if(rows.isEmpty()) throw new IllegalStateException("Queued Run payload is missing or lease was superseded");
             RunPayload p=rows.getFirst();
             Map<String,Object> request=p.request();
-            ToolExecutionContext context=ToolExecutionContext.from(p.context()).withTaskId(runId)
-                    .withMaxLookbackMinutes(((Number)request.get("lookbackMinutes")).intValue());
+            ToolExecutionContext submitted=ToolExecutionContext.from(p.context());
+            int requestedLookback=((Number)request.get("lookbackMinutes")).intValue();
+            ToolExecutionContext context;
+            if ("jwt".equalsIgnoreCase(authMode)) {
+                // Re-resolve current roles and resource scopes at execution time. A role/scope
+                // revoked after enqueue must not remain effective from the persisted snapshot.
+                context=rbac.currentContext(submitted.tenantId(),submitted.userId());
+                if (!context.environment().equals(submitted.environment())) {
+                    throw new SecurityException("Environment scope changed after Run submission");
+                }
+                context.requireService(String.valueOf(request.get("serviceName")));
+                if (requestedLookback>context.maxLookbackMinutes()) {
+                    throw new SecurityException("Current IAM lookback scope no longer permits this Run");
+                }
+            } else {
+                context=submitted;
+            }
+            context=context.withTaskId(runId).withMaxLookbackMinutes(requestedLookback);
             String prompt="诊断任务 ID："+runId+"\n服务名称："+request.get("serviceName")
                     +"\n环境："+context.environment()+"\n用户问题："+request.get("question");
             engine.execute(runId,context,SYSTEM_PROMPT,prompt,p.startedAt(),p.deadline());
