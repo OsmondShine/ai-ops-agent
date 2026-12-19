@@ -28,7 +28,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @AutoConfigureTestDatabase(replace=AutoConfigureTestDatabase.Replace.NONE)
 @Testcontainers(disabledWithoutDocker=true)
 @ImportAutoConfiguration(FlywayAutoConfiguration.class)
-@Import({RbacService.class,SecurityAuditService.class,JacksonConfiguration.class})
+@Import({RbacService.class,SecurityAuditService.class,RbacAndAuditIntegrationTest.JacksonConfiguration.class})
 class RbacAndAuditIntegrationTest {
     @Container
     static final MySQLContainer MYSQL=new MySQLContainer("mysql:8.4")
