@@ -13,10 +13,10 @@ class KnowledgeAclPolicyTest {
     void allowsOnlyMatchingEnvironmentServiceAndRequiredPermissions() {
         assertThat(KnowledgeAclPolicy.visible(List.of("OPS_KNOWLEDGE_READ"), List.of(),
                 "staging", "gateway", caller())).isTrue();
-        assertThat(KnowledgeAclPolicy.visible(List.of("OPS_IAM_ADMIN"), List(),
+        assertThat(KnowledgeAclPolicy.visible(List.of("OPS_IAM_ADMIN"), List.of(),
                 "staging", "gateway", caller())).isFalse();
-        assertThat(KnowledgeAclPolicy.visible(List.of(), List(), "production", "gateway", caller())).isFalse();
-        assertThat(KnowledgeAclPolicy.visible(List.of(), List(), "staging", "billing", caller())).isFalse();
+        assertThat(KnowledgeAclPolicy.visible(List.of(), List.of(), "production", "gateway", caller())).isFalse();
+        assertThat(KnowledgeAclPolicy.visible(List.of(), List.of(), "staging", "billing", caller())).isFalse();
     }
     @Test
     void supportsUserRestrictedAndTenantWideDocuments() {
