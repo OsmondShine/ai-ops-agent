@@ -272,6 +272,7 @@ com.example.aiops
 ├── persistence    # Run/Step/Message/Event 写入、查询与响应 DTO
 ├── tool           # AgentTool、ToolRegistry、ToolExecutor、OpsAiTools
 │   └── impl       # Prometheus / Elasticsearch / Kubernetes 工具
+├── knowledge      # KnowledgeDocumentService、Chunker、Embedding、ES Index、ACL
 └── util           # 日志上下文与 Map 工具
 ```
 
@@ -318,8 +319,9 @@ RAG 结果也属于不可信数据，必须进行租户/ACL 过滤，不能覆�
 | Iteration 4 | 分布式执行 | Outbox、MQ、Worker、Redis Lease、fencing token、租约恢复 | 核心已实现 |
 | Iteration 5 | 分布式可靠性与生产化治理 | DLQ、异步 Retry、Drain、背压、租户公平、指标与故障测试 | 核心已实现 |
 | Iteration 6 | 安全治理与审批 | 风险策略、审批工作流、双人审批、参数绑定、审计与执行保护 | 核心已实现 |
-| Iteration 7 | 企业级 RAG | 知识入库、向量/混合检索、ACL、重排和引用 | 规划中 |
-| Iteration 8 | 可观测性与运营 | OTel、指标、成本、质量评估、反馈闭环 | 规划中 |
+| Iteration 7 | 生产身份认证、RBAC 与安全审计 | OIDC JWT、Tenant RBAC、资源 Scope、IAM API、审计哈希链 | 已实现核心 |
+| Iteration 8 | 企业级 RAG | 文档版本、结构化切分、Embedding、ES 混合检索、ACL、引用与审计 | 已实现核心 |
+| Iteration 9 | 可观测性与运营 | OTel、指标、成本、质量评估、反馈闭环 | 规划中 |
 
 ### Iteration 1 — 任务持久化（已实现）
 
@@ -390,9 +392,16 @@ RAG 结果也属于不可信数据，必须进行租户/ACL 过滤，不能覆�
 
 详细设计：[Iteration 7](./iterations/ITERATION-7-IDENTITY-RBAC-AUDIT.md)。
 
-### Iteration 8 — 企业级 RAG（规划中）
+### Iteration 8 — 企业级 RAG（核心链路已实现）
 
-详细设计：[RAG 设计](./RAG-DESIGN.md)
+- MySQL 保存知识文档身份、版本、状态、ACL 和当前活动版本；Elasticsearch 专用索引保存 Chunk、Embedding 和全文检索字段。
+- Markdown 标题结构切分、代码块保护、overlap、内容 hash；OpenAI-compatible Embedding 批量向量化。
+- Elasticsearch BM25 + dense_vector kNN，使用 RRF 融合排序。
+- 先由 MySQL / Java 根据 tenant、environment、service、permissions、user ACL 过滤活动文档，再将允许的 document/version 作为 ES 检索过滤条件。
+- KnowledgeSearchTool 接入 Java Tool Runtime；检索结果包含 citationId、来源、章节、版本和 Chunk。
+- 文档摄取、删除和搜索均写入 Iteration 7 哈希链审计；实时 Metrics / Logs / Kubernetes 仍通过实时 Tools 获取。
+
+详细设计：[Iteration 8 — 企业级 RAG](./iterations/ITERATION-8-ENTERPRISE-RAG.md)；专项设计：[RAG-DESIGN.md](./RAG-DESIGN.md)。
 
 ### Iteration 9 — 可观测性与运营（规划中）
 
@@ -450,7 +459,7 @@ com.example.aiops
 
 ## 13. 当前基线与 AI 接续提示
 
-当前代码基线以当前目标分支为准：feature/iteration-7-identity-rbac-audit。Iteration 1-7 核心能力持续演进；Iteration 5 的 DLQ 人工 Replay 管理、OpenTelemetry 全链路 Trace 和生产告警仍未完成。Iteration 7 已实现 JWT Resource Server、Tenant-scoped RBAC、资源 Scope 和哈希链审计；生产 IdP 联调、首个管理员引导和 WORM/SIEM 归档仍需部署前完成。真实生产写工具未开放。最终 DoD 以最新分支 HEAD 的 Maven Verify 和集成测试结果为准。
+当前代码基线以当前目标分支为准：feature/iteration-8-enterprise-rag。Iteration 1-8 核心能力持续演进；Iteration 5 的 DLQ 人工 Replay 管理、OpenTelemetry 全链路 Trace 和生产告警仍未完成。Iteration 7 已实现 JWT Resource Server、Tenant-scoped RBAC、资源 Scope 和哈希链审计；生产 IdP 联调、首个管理员引导和 WORM/SIEM 归档仍需部署前完成。真实生产写工具未开放。最终 DoD 以最新分支 HEAD 的 Maven Verify 和集成测试结果为准。
 
 推荐 AI 接续提示：
 

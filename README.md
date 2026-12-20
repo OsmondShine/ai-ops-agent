@@ -14,6 +14,7 @@
 - [Iteration 5 — 分布式可靠性与生产化治理](docs/architecture/iterations/ITERATION-5-DISTRIBUTED-RELIABILITY.md)
 - [安全治理与人工审批](docs/architecture/SECURITY-AND-APPROVAL.md)
 - [Iteration 7 — 生产身份认证、RBAC 与安全审计](docs/architecture/iterations/ITERATION-7-IDENTITY-RBAC-AUDIT.md)
+- [Iteration 8 — 企业级 RAG](docs/architecture/iterations/ITERATION-8-ENTERPRISE-RAG.md)
 - [企业级 RAG 设计](docs/architecture/RAG-DESIGN.md)
 
 
@@ -335,10 +336,46 @@ Iteration 7 引入 Spring Security OAuth2 Resource Server，生产 JWT 校验 Is
 
 生产启用前必须由 DBA 通过受控流程引导首个 IAM Super Admin，并为应用账号撤销审计表 UPDATE / DELETE 权限；真实写工具保持关闭。
 
-## 14. 后续扩展
+## 14. Iteration 8：企业级 RAG
 
-1. Iteration 8：企业级 RAG。
-2. Iteration 9：OpenTelemetry、质量评估、成本治理与运营反馈闭环。
+Iteration 8 增加受租户、环境、服务和文档 ACL 约束的企业知识检索：
+- MySQL 保存文档版本、ACL 和 active-version；Elasticsearch 专用 dense_vector 索引保存 Chunk 与 Embedding。
+- Markdown / 纯文本接入、标题结构切分、代码块保护、overlap、内容 hash。
+- OpenAI-compatible Embedding API；BM25 + kNN + RRF 混合检索。
+- KnowledgeSearchTool 由 Java Runtime 校验 OPS_KNOWLEDGE_READ；实时 Metrics / Logs / Kubernetes 仍由原 Tools 获取。
+- 返回 citationId 和来源章节，Agent 只能引用实际返回的知识引用。
+
+配置：
+
+~~~bash
+export OPS_KNOWLEDGE_ENABLED=true
+export OPS_KNOWLEDGE_INDEX=aiops-knowledge-v1
+export EMBEDDING_BASE_URL="https://api.openai.com/v1"
+export EMBEDDING_API_KEY="替换为 Embedding API Key"
+export EMBEDDING_MODEL="text-embedding-3-small"
+export EMBEDDING_DIMENSIONS=1536
+~~~
+
+生产 JWT 模式必须在 Iteration 7 IAM 中为知识管理员授予 OPS_KNOWLEDGE_ADMIN，为检索用户授予 OPS_KNOWLEDGE_READ。不要在生产环境通过本地模拟身份配置授权。
+
+知识文档 API：
+
+~~~http
+POST /api/ops/knowledge/documents
+GET  /api/ops/knowledge/documents
+DELETE /api/ops/knowledge/documents/{documentId}
+POST /api/ops/knowledge/search
+~~~
+
+摄取请求包含 externalKey、title、sourceUri、serviceName、environment、knowledgeType、content，以及可选 requiredPermissions / allowedUserIds。tenantId、userId 和授权信息始终来自服务端身份上下文。
+
+当前只支持 Markdown / 纯文本 API 摄取；PDF/DOCX/OCR、异步批量摄取、外部知识源 Connector、独立 Reranker、离线评估门禁和大于 500 个候选文档的分页检索尚未实现。详细说明见 [Iteration 8](docs/architecture/iterations/ITERATION-8-ENTERPRISE-RAG.md) 和 [RAG 设计](docs/architecture/RAG-DESIGN.md)。
+
+## 15. Iteration 9：可观测性与运营（规划中）
+
+- OpenTelemetry Trace 关联 Run、LLM、Tool 和外部 HTTP。
+- Micrometer 指标：成功率、失败率、时延、Token、成本、工具调用数。
+- Prompt/模型/工具版本追踪、离线评估、人工反馈、SLO 和成本预算。
 
 ## 13. 重要说明
 

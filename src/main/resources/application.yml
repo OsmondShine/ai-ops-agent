@@ -145,11 +145,25 @@ ops:
     token-file: ${KUBERNETES_TOKEN_FILE:/var/run/secrets/kubernetes.io/serviceaccount/token}
     ca-file: ${KUBERNETES_CA_FILE:/var/run/secrets/kubernetes.io/serviceaccount/ca.crt}
     allowed-namespaces: ${KUBERNETES_ALLOWED_NAMESPACES:default}
+  knowledge:
+    enabled: ${OPS_KNOWLEDGE_ENABLED:true}
+    index-name: ${OPS_KNOWLEDGE_INDEX:aiops-knowledge-v1}
+    chunk-size: ${OPS_KNOWLEDGE_CHUNK_SIZE:1200}
+    chunk-overlap: ${OPS_KNOWLEDGE_CHUNK_OVERLAP:150}
+    max-document-characters: ${OPS_KNOWLEDGE_MAX_DOCUMENT_CHARS:200000}
+    default-top-k: ${OPS_KNOWLEDGE_TOP_K:5}
+    max-top-k: ${OPS_KNOWLEDGE_MAX_TOP_K:10}
+    candidate-k: ${OPS_KNOWLEDGE_CANDIDATE_K:30}
+    embedding:
+      base-url: ${EMBEDDING_BASE_URL:${LLM_GATEWAY_BASE_URL:https://api.openai.com/v1}}
+      api-key: ${EMBEDDING_API_KEY:${LLM_API_KEY:}}
+      model: ${EMBEDDING_MODEL:text-embedding-3-small}
+      dimensions: ${EMBEDDING_DIMENSIONS:1536}
   local-context:
     tenant-id: ${OPS_TENANT_ID:demo-tenant}
     user-id: ${OPS_USER_ID:local-developer}
     environment: ${OPS_ENVIRONMENT:dev}
-    permissions: ${OPS_PERMISSIONS:OPS_AGENT_EXECUTE,OPS_RUN_READ,OPS_RUN_CANCEL,OPS_RUN_RETRY,OPS_TOOL_CATALOG_READ,OPS_METRICS_READ,OPS_LOGS_READ,OPS_K8S_READ}
+    permissions: ${OPS_PERMISSIONS:OPS_AGENT_EXECUTE,OPS_RUN_READ,OPS_RUN_CANCEL,OPS_RUN_RETRY,OPS_TOOL_CATALOG_READ,OPS_METRICS_READ,OPS_LOGS_READ,OPS_K8S_READ,OPS_KNOWLEDGE_READ,OPS_KNOWLEDGE_ADMIN}
     allowed-namespaces: ${KUBERNETES_ALLOWED_NAMESPACES:default}
     allowed-services: ${OPS_ALLOWED_SERVICES:gateway,auth-service,video-list,ticket-order}
   logging:

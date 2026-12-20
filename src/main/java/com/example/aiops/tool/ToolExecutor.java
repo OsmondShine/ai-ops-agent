@@ -3,6 +3,7 @@ package com.example.aiops.tool;
 import com.example.aiops.context.ToolExecutionContext;
 import com.example.aiops.persistence.AgentRunPersistenceService;
 import com.example.aiops.security.ApprovalGrant;
+import com.example.aiops.security.SecurityAuditService;
 import com.example.aiops.persistence.AgentRunPersistenceService.StepRef;
 import com.example.aiops.util.OpsLogContext;
 import java.time.Duration;
@@ -28,13 +29,15 @@ public class ToolExecutor {
     private final ToolRegistry registry;
     private final ExecutorService toolExecutor;
     private final AgentRunPersistenceService persistenceService;
+    private final SecurityAuditService securityAudit;
 
     @Autowired
     public ToolExecutor(ToolRegistry registry, @Qualifier("toolCallExecutor") ExecutorService toolExecutor,
-                        AgentRunPersistenceService persistenceService) {
+                        AgentRunPersistenceService persistenceService, SecurityAuditService securityAudit) {
         this.registry = registry;
         this.toolExecutor = toolExecutor;
         this.persistenceService = persistenceService;
+        this.securityAudit = securityAudit;
     }
 
     /**
@@ -45,6 +48,7 @@ public class ToolExecutor {
         this.registry = registry;
         this.toolExecutor = toolExecutor;
         this.persistenceService = null;
+        this.securityAudit = null;
     }
 
     public Map<String, Object> execute(String toolName,
@@ -88,6 +92,10 @@ public class ToolExecutor {
             log.warn("Permission denied: name={}, taskId={}, tenant={}, required={}, granted={}",
                     toolName, context.taskId(), context.tenantId(),
                     descriptor.requiredPermissions(), context.permissions());
+            if (securityAudit != null) {
+                securityAudit.append(context.tenantId(), context.userId(), "TOOL_PERMISSION_DENIED",
+                        toolName, Map.of("requiredPermissions", descriptor.requiredPermissions().stream().sorted().toList()));
+            }
             throw new SecurityException("Permission denied for tool: " + toolName);
         }
 

@@ -14,7 +14,8 @@ public class OpsAiTools {
     private static final Map<String, Set<String>> MODEL_TOOL_ARGUMENTS = Map.of(
             "query_service_metrics", Set.of("serviceName", "lookbackMinutes"),
             "analyze_http_traffic", Set.of("serviceName", "lookbackMinutes", "topN"),
-            "search_service_logs", Set.of("serviceName", "keyword", "logType", "lookbackMinutes"));
+            "search_service_logs", Set.of("serviceName", "keyword", "logType", "lookbackMinutes"),
+            "search_operational_knowledge", Set.of("query", "serviceName", "topK"));
 
     public Set<String> exposedToolNames() { return MODEL_TOOL_ARGUMENTS.keySet(); }
 
@@ -22,6 +23,20 @@ public class OpsAiTools {
         Set<String> allowed = MODEL_TOOL_ARGUMENTS.get(toolName);
         if (allowed == null) throw new SecurityException("Tool is not exposed to the model");
         if (!allowed.containsAll(arguments.keySet())) throw new IllegalArgumentException("Unsupported tool argument");
+        if ("search_operational_knowledge".equals(toolName)) {
+            if (!(arguments.get("query") instanceof String query) || query.isBlank() || query.length() > 2000
+                    || !(arguments.get("serviceName") instanceof String service) || service.isBlank()) {
+                throw new IllegalArgumentException("Knowledge query and serviceName are required");
+            }
+            if (arguments.containsKey("topK")) {
+                if (!(arguments.get("topK") instanceof Number number)
+                        || number.doubleValue() != number.intValue()
+                        || number.intValue() < 1 || number.intValue() > 10) {
+                    throw new IllegalArgumentException("topK must be an integer from 1 to 10");
+                }
+            }
+            return;
+        }
         if (!arguments.containsKey("serviceName") || !arguments.containsKey("lookbackMinutes")) {
             throw new IllegalArgumentException("Required tool arguments are missing");
         }
@@ -111,6 +126,23 @@ public class OpsAiTools {
                         "logType", logType == null ? "" : logType,
                         "lookbackMinutes", lookbackMinutes,
                         "size", 10),
+                ToolExecutionContext.from(toolContext.getContext()));
+    }
+
+    @Tool(name = "search_operational_knowledge",
+            description = "检索当前租户和权限范围内的运维手册、SOP、架构文档与历史故障复盘。"
+                    + "适用于静态知识；当前指标、日志和集群状态必须调用实时工具。"
+                    + "结果包含 citationId，最终回答必须只引用检索结果中真实返回的引用，例如 [K1]。")
+    public Map<String, Object> searchOperationalKnowledge(
+            @ToolParam(description = "要检索的知识问题或故障关键词，最多 2000 字") String query,
+            @ToolParam(description = "目标微服务名称，例如 gateway") String serviceName,
+            @ToolParam(description = "返回结果数量，1 到 10，默认 5", required = false) Integer topK,
+            ToolContext toolContext) {
+        Map<String,Object> arguments = new java.util.LinkedHashMap<>();
+        arguments.put("query", query);
+        arguments.put("serviceName", serviceName);
+        if (topK != null) arguments.put("topK", topK);
+        return toolExecutor.execute("search_operational_knowledge", arguments,
                 ToolExecutionContext.from(toolContext.getContext()));
     }
 
