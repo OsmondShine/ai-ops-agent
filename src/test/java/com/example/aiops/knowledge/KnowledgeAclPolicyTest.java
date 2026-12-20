@@ -2,6 +2,7 @@ package com.example.aiops.knowledge;
 import static org.assertj.core.api.Assertions.assertThat;
 import com.example.aiops.context.ToolExecutionContext;
 import java.util.Set;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 class KnowledgeAclPolicyTest {
     private ToolExecutionContext caller() {
@@ -10,17 +11,17 @@ class KnowledgeAclPolicyTest {
     }
     @Test
     void allowsOnlyMatchingEnvironmentServiceAndRequiredPermissions() {
-        assertThat(KnowledgeAclPolicy.visible(java.util.List.of("OPS_KNOWLEDGE_READ"), java.util.List.of(),
+        assertThat(KnowledgeAclPolicy.visible(List.of("OPS_KNOWLEDGE_READ"), List.of(),
                 "staging", "gateway", caller())).isTrue();
-        assertThat(KnowledgeAclPolicy.visible(java.util.List.of("OPS_IAM_ADMIN"), java.util.List(),
+        assertThat(KnowledgeAclPolicy.visible(List.of("OPS_IAM_ADMIN"), List(),
                 "staging", "gateway", caller())).isFalse();
-        assertThat(KnowledgeAclPolicy.visible(java.util.List.of(), java.util.List(), "production", "gateway", caller())).isFalse();
-        assertThat(KnowledgeAclPolicy.visible(java.util.List.of(), java.util.List(), "staging", "billing", caller())).isFalse();
+        assertThat(KnowledgeAclPolicy.visible(List.of(), List(), "production", "gateway", caller())).isFalse();
+        assertThat(KnowledgeAclPolicy.visible(List.of(), List(), "staging", "billing", caller())).isFalse();
     }
     @Test
     void supportsUserRestrictedAndTenantWideDocuments() {
-        assertThat(KnowledgeAclPolicy.visible(java.util.List.of(), java.util.List.of("alice"), "staging", null, caller())).isTrue();
-        assertThat(KnowledgeAclPolicy.visible(java.util.List.of(), java.util.List.of("bob"), "staging", null, caller())).isFalse();
-        assertThat(KnowledgeAclPolicy.visible(java.util.List.of(), java.util.List.of(), "staging", null, caller())).isTrue();
+        assertThat(KnowledgeAclPolicy.visible(List.of(), List.of("alice"), "staging", null, caller())).isTrue();
+        assertThat(KnowledgeAclPolicy.visible(List.of(), List.of("bob"), "staging", null, caller())).isFalse();
+        assertThat(KnowledgeAclPolicy.visible(List.of(), List.of(), "staging", null, caller())).isTrue();
     }
 }
