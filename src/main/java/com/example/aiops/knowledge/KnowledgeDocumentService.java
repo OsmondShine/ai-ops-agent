@@ -128,7 +128,8 @@ public class KnowledgeDocumentService {
                   FROM agent_knowledge_source s
                   JOIN agent_knowledge_document_version v
                     ON v.tenant_id=s.tenant_id AND v.document_id=s.document_id
-                   AND v.version=s.current_version
+                   AND v.version=(SELECT MAX(v2.version) FROM agent_knowledge_document_version v2
+                                   WHERE v2.tenant_id=s.tenant_id AND v2.document_id=s.document_id)
                  WHERE s.tenant_id=? ORDER BY v.updated_at DESC LIMIT 200
                 """, (rs,n) -> Map.ofEntries(
                 Map.entry("documentId", rs.getString("document_id")),
