@@ -130,12 +130,19 @@ public class KnowledgeDocumentService {
                     ON v.tenant_id=s.tenant_id AND v.document_id=s.document_id
                    AND v.version=s.current_version
                  WHERE s.tenant_id=? ORDER BY v.updated_at DESC LIMIT 200
-                """, (rs,n) -> Map.of("documentId", rs.getString("document_id"), "externalKey", rs.getString("external_key"),
-                "version", rs.getInt("version"), "title", rs.getString("title"), "sourceUri", rs.getString("source_uri"),
-                "serviceName", rs.getString("service_name") == null ? "" : rs.getString("service_name"),
-                "environment", rs.getString("environment"), "knowledgeType", rs.getString("knowledge_type"),
-                "status", rs.getString("status"), "chunkCount", rs.getInt("chunk_count"),
-                "contentHash", rs.getString("content_hash"), "updatedAt", rs.getTimestamp("updated_at").toInstant().toString()),
+                """, (rs,n) -> Map.ofEntries(
+                Map.entry("documentId", rs.getString("document_id")),
+                Map.entry("externalKey", rs.getString("external_key")),
+                Map.entry("version", rs.getInt("version")),
+                Map.entry("title", rs.getString("title")),
+                Map.entry("sourceUri", rs.getString("source_uri")),
+                Map.entry("serviceName", rs.getString("service_name") == null ? "" : rs.getString("service_name")),
+                Map.entry("environment", rs.getString("environment")),
+                Map.entry("knowledgeType", rs.getString("knowledge_type")),
+                Map.entry("status", rs.getString("status")),
+                Map.entry("chunkCount", rs.getInt("chunk_count")),
+                Map.entry("contentHash", rs.getString("content_hash")),
+                Map.entry("updatedAt", rs.getTimestamp("updated_at").toInstant().toString())),
                 caller.tenantId());
     }
 
