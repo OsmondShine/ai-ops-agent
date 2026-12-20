@@ -130,7 +130,7 @@ public class ElasticsearchKnowledgeIndex {
         }
         List<Object> versions = docs.stream().map(doc -> (Object) Map.of("bool", Map.of("filter", List.of(
                 Map.of("term", Map.of("document_id", doc.documentId())),
-                Map.of("term", Map.of("document_version", doc.version()))))).toList();
+                Map.of("term", Map.of("document_version", doc.version())))))).toList();
         filters.add(Map.of("bool", Map.of("should", versions, "minimum_should_match", 1)));
         return filters;
     }
