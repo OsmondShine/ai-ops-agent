@@ -69,6 +69,7 @@ public class ElasticsearchLogsTool implements AgentTool {
         Instant start = end.minusSeconds(lookback * 60L);
 
         List<Object> filters = new ArrayList<>();
+        // TODO 踩坑
         // 精确匹配必须打到 keyword 子字段，不能打 text 主字段。
         // service.name 在 ECS/Filebeat 模板里是 text（+ .keyword 子字段），
         // term 查询 text 字段不会分词，ES 里存的是分词后的 token（ticket / order），
@@ -189,7 +190,13 @@ public class ElasticsearchLogsTool implements AgentTool {
         // 没指定 logType 时，返回结果里混着三种结构完全不同的日志。
         // 不给提示的话，AI 会拿这几条去回答"哪个接口慢"这类问题，
         // 而实际上访问日志可能只占两三条，结论是错的。
-        if (logType.isBlank()) {
+        if (safeHits.isEmpty()) {
+            // 空结果是正常查询结果，不是工具失败。明确告诉模型不要反复重试，
+            // 否则模型会换着 logType/keyword 连查好几次，把迭代与 token 预算耗光后 500。
+            result.put("hint", "该时间范围内没有任何匹配日志（查询本身成功，不是工具故障）。"
+                    + "不要用相同或相近参数重复调用 search_service_logs；"
+                    + "请基于已获取的监控指标给出结论，并明确说明该时间窗口内无日志。");
+        } else if (logType.isBlank()) {
             result.put("hint", "本次未指定 logType，结果混合了 access/app/jvm 三种日志。"
                     + "如果要分析接口的请求量、状态码分布、响应耗时，请重新调用并指定 logType=access；"
                     + "分析进程崩溃/OOM 请指定 logType=jvm；分析业务异常请指定 logType=app。");

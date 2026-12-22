@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>鹈鹕骑行记</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#153b48;color:#fff5df;font-family:system-ui,sans-serif}main{width:min(1100px,96vw);padding:20px 0}header{display:flex;align-items:center;justify-content:space-between;padding:0 10px 14px}h1{font-size:clamp(20px,3vw,34px);margin:0;letter-spacing:.12em}button{border:1px solid #9ec9ca;background:#245463;color:inherit;border-radius:24px;padding:9px 18px;cursor:pointer;font:inherit}svg{display:block;width:100%;border-radius:20px;overflow:hidden;box-shadow:0 16px 40px #09283366}.wheel{animation:spin .8s linear infinite;transform-box:fill-box;transform-origin:center}.bob{animation:bob .4s ease-in-out infinite alternate}.clouds{animation:drift 14s linear infinite}.road{animation:road 2s linear infinite}.pedals{animation:spin .8s linear infinite;transform-origin:0 0}.leg{animation:leg .8s ease-in-out infinite}.leg2{animation-delay:-.4s}.wing{animation:wing 1.6s ease-in-out infinite;transform-origin:0 0}.paused *{animation-play-state:paused!important}@keyframes spin{to{transform:rotate(360deg)}}@keyframes bob{to{transform:translateY(-4px)}}@keyframes drift{to{transform:translateX(-800px)}}@keyframes road{to{transform:translateX(-160px)}}@keyframes leg{0%,100%{transform:rotate(-18deg)}50%{transform:rotate(20deg)}}@keyframes wing{50%{transform:rotate(-8deg)}}@media(prefers-reduced-motion:reduce){*{animation-play-state:paused!important}}
+</style>
+</head>
+<body>
+<main id="scene">
+<header><h1>鹈鹕骑行记</h1><button id="toggle" type="button">暂停动画</button></header>
+<svg viewBox="0 0 800 460" role="img" aria-label="一只白色鹈鹕骑着珊瑚红自行车沿海边前进">
+<defs>
+<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#8ed8e4"/><stop offset="1" stop-color="#fff0c8"/></linearGradient>
+<linearGradient id="sea" x2="0" y2="1"><stop stop-color="#66c3c6"/><stop offset="1" stop-color="#328b9e"/></linearGradient>
+<linearGradient id="bill" x2="0" y2="1"><stop stop-color="#ffd376"/><stop offset="1" stop-color="#ed8857"/></linearGradient>
+<g id="cloud" fill="#fff9e7"><path d="M0 22 Q0 11 15 10 Q22 -9 42 2 Q58 -4 67 13 Q83 12 86 22Z"/></g>
+<g id="wheelShape"><circle r="47" fill="#f7e5bd" stroke="#293e49" stroke-width="7"/><circle r="40" fill="none" stroke="#8a9b9d" stroke-width="2"/><g stroke="#809698" stroke-width="1.6"><path d="M-39 0H39 M0 -39V39 M-28 -28L28 28 M-28 28L28 -28"/></g><circle r="5" fill="#344b54"/></g>
+</defs>
+<path fill="url(#sky)" d="M0 0H800V300H0Z"/>
+<circle cx="665" cy="77" r="38" fill="#ffdd85"/>
+<g class="clouds"><use href="#cloud" x="85" y="55"/><use href="#cloud" x="350" y="88"/><use href="#cloud" x="565" y="35"/><use href="#cloud" x="885" y="55"/><use href="#cloud" x="1150" y="88"/><use href="#cloud" x="1365" y="35"/></g>
+<path d="M0 237 Q62 181 135 222 T278 218 Q355 171 440 223 T590 213 Q680 177 800 218 V270H0Z" fill="#8ebdb5"/>
+<path d="M0 245 Q110 220 220 244 T440 239 T650 236 T800 239 V285H0Z" fill="#5eaaa5"/>
+<path fill="url(#sea)" d="M0 251H800V340H0Z"/>
+<g fill="none" stroke="#bce5dc" stroke-width="2" opacity=".75"><path d="M25 274q19 -6 38 0t38 0 M154 298q22 -5 44 0 M532 269q22 -5 44 0 M648 302q25 -5 50 0t50 0 M325 285h42"/></g>
+<path d="M0 328 Q180 312 340 327 T800 323 V460H0Z" fill="#e6c18e"/>
+<path d="M0 357H800V460H0Z" fill="#d59670"/>
+<path d="M0 363H800" stroke="#f5d8a5" stroke-width="6"/>
+<g class="road" fill="none" stroke="#f4c49a" stroke-width="4" stroke-linecap="round"><path d="M0 429h55 M80 405h28 M160 429h55 M240 405h28 M320 429h55 M400 405h28 M480 429h55 M560 405h28 M640 429h55 M720 405h28 M800 429h55 M880 405h28"/></g>
+<ellipse cx="399" cy="385" rx="160" ry="9" fill="#875b4d" opacity=".32"/>
+<g transform="translate(292 336)"><g class="wheel"><use href="#wheelShape"/></g></g>
+<g transform="translate(502 336)"><g class="wheel"><use href="#wheelShape"/></g></g>
+<!-- Bicycle frame -->
+<g fill="none" stroke-linecap="round" stroke-linejoin="round">
+<path d="M292 336L365 264L390 337Z M365 264L466 264L390 337 M466 264L502 336" stroke="#643e3e" stroke-width="11"/>
+<path d="M292 336L365 264L390 337Z M365 264L466 264L390 337 M466 264L502 336" stroke="#ec654c" stroke-width="7"/>
+<path d="M365 264l-8 -19 M466 264l-9 -26 19 -10 17 2" stroke="#304650" stroke-width="6"/>
+<path d="M341 245h32" stroke="#543e38" stroke-width="9"/>
+<path d="M480 228l13 2" stroke="#e9a34d" stroke-width="7"/>
+</g>
+<circle cx="390" cy="337" r="13" fill="#f6cf77" stroke="#344b54" stroke-width="3"/>
+<!-- Animated feet and crank -->
+<g transform="translate(390 337)"><g class="pedals" stroke="#304650" stroke-width="4" stroke-linecap="round"><path d="M-18 0H18 M-24 0h12 M12 0h12"/></g></g>
+<g class="bob">
+<!-- Far foot -->
+<path d="M365 231 Q385 250 405 275 L389 306" fill="none" stroke="#d59b51" stroke-width="9" stroke-linecap="round"/>
+<path d="M389 304l-13 5 20 1" fill="#e6a351" stroke="#b97a39" stroke-width="2"/>
+<!-- Tail and body -->
+<path d="M321 208 Q289 211 272 190 Q279 214 306 227 Q286 227 278 219 Q291 242 331 243Z" fill="#e4ddd0" stroke="#52606a" stroke-width="3" stroke-linejoin="round"/>
+<path d="M307 202 Q319 174 359 179 Q379 179 397 199 Q416 208 418 228 Q415 249 381 251 Q341 258 316 236 Q300 222 307 202Z" fill="#fff8e6" stroke="#52606a" stroke-width="3"/>
+<!-- Neck and head -->
+<path d="M383 212 Q397 197 390 177 Q383 160 393 143 Q405 122 426 129 Q445 136 446 155 Q444 170 425 179 Q415 187 419 209 Q413 224 400 225Z" fill="#fff8e6" stroke="#52606a" stroke-width="3"/>
+<path d="M396 143q-11 -6 -15 -17 10 5 18 6 -6 -8 -5 -15 9 10 18 12" fill="#fff8e6" stroke="#52606a" stroke-width="3" stroke-linejoin="round"/>
+<!-- Bill and throat pouch -->
+<path d="M432 157 Q468 155 510 170 Q517 173 510 177 Q468 178 433 176 Q422 171 432 157Z" fill="url(#bill)" stroke="#9e6245" stroke-width="2.5"/>
+<path d="M433 176 Q470 182 507 177 Q491 204 461 202 Q437 201 424 178Z" fill="#e99168" stroke="#9e6245" stroke-width="2.5"/>
+<path d="M440 174 Q476 172 509 174" fill="none" stroke="#9e6245" stroke-width="2"/>
+<circle cx="425" cy="151" r="7" fill="#f6c76d"/><circle cx="426" cy="151" r="4" fill="#243940"/><circle cx="427" cy="149" r="1.4" fill="white"/>
+<!-- Wing reaching handlebar -->
+<g transform="translate(354 199)"><g class="wing"><path d="M-27 2 Q-10 -17 12 -5 Q35 5 54 19 Q75 28 104 24 Q110 28 105 34 Q78 44 48 36 Q16 36 -8 25 Q-26 19 -27 2Z" fill="#e5e0d4" stroke="#52606a" stroke-width="3"/><path d="M-14 9 Q12 26 39 26 M-7 18 Q13 31 30 31 M8 4 Q28 18 45 21" fill="none" stroke="#a6a9a1" stroke-width="2.5" stroke-linecap="round"/></g></g>
+<!-- Near leg -->
+<g transform="translate(365 239)"><g class="leg"><path d="M0 0 Q8 19 19 34 L6 61" fill="none" stroke="#b67939" stroke-width="10" stroke-linecap="round"/><path d="M0 0 Q8 19 19 34 L6 61" fill="none" stroke="#efad54" stroke-width="6" stroke-linecap="round"/><path d="M6 59 Q14 62 23 63 L25 67 L0 67Z" fill="#efad54" stroke="#b67939" stroke-width="2"/></g></g>
+</g>
+</svg>
+</main>
+<script>
+const scene=document.getElementById('scene');
+const toggle=document.getElementById('toggle');
+let paused=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+function update(){scene.classList.toggle('paused',paused);toggle.textContent=paused?'播放动画':'暂停动画';toggle.setAttribute('aria-pressed',String(paused));}
+update();
+toggle.addEventListener('click',()=>{paused=!paused;update();if(!paused)scene.classList.add('playing');});
+</script>
+<style>@media(prefers-reduced-motion:reduce){.playing *{animation-play-state:running!important}.playing.paused *{animation-play-state:paused!important}}</style>
+</body>
+</html>

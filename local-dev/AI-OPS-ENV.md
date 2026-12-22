@@ -196,7 +196,7 @@ Iteration 4 分布式模式还需要 MySQL 8.0+（租约恢复使用 `FOR UPDATE
 |---|---|---|
 | `LLM_GATEWAY_BASE_URL` | modelscope 网关 | OpenAI 兼容网关地址 |
 | `LLM_API_KEY` | 空 | **必填**，为空应用能启动但诊断必失败（日志 `api-key=MISSING`） |
-| `LLM_MODEL` | deepseek-ai/DeepSeek-V4-Pro-0813 | 模型名 |
+| `LLM_MODEL` | Qwen/Qwen3.8-Flash-Next | 模型名（原默认 deepseek-ai/DeepSeek-V4-Pro-0813 已无可用 provider，会报 400 has no provider supported） |
 | `ELASTICSEARCH_URL` | http://localhost:9200 | ES 地址 |
 | `ELASTICSEARCH_INDEX_PATTERN` | `logs-*,order-*` | 索引模式（必须含 `order-*`） |
 | `PROMETHEUS_URL` | http://localhost:9090 | Prometheus 地址 |

@@ -18,7 +18,7 @@ export PROMETHEUS_URL="${PROMETHEUS_URL:-http://localhost:9090}"
 export PROMETHEUS_SERVICE_LABEL="${PROMETHEUS_SERVICE_LABEL:-application}"
 
 export ELASTICSEARCH_URL="${ELASTICSEARCH_URL:-http://localhost:9200}"
-export ELASTICSEARCH_INDEX_PATTERN="${ELASTICSEARCH_INDEX_PATTERN:-logs-*}"
+export ELASTICSEARCH_INDEX_PATTERN="${ELASTICSEARCH_INDEX_PATTERN:-logs-*,order-*}"
 
 export KUBERNETES_API_URL="${KUBERNETES_API_URL:-https://127.0.0.1:6550}"
 export KUBERNETES_TOKEN_FILE="${KUBERNETES_TOKEN_FILE:-/Volumes/AIOpsData/k8s-token}"
@@ -30,7 +30,7 @@ export OPS_TENANT_ID="${OPS_TENANT_ID:-demo-tenant}"
 export OPS_USER_ID="${OPS_USER_ID:-local-developer}"
 export OPS_ENVIRONMENT="${OPS_ENVIRONMENT:-dev}"
 export OPS_PERMISSIONS="${OPS_PERMISSIONS:-OPS_METRICS_READ,OPS_LOGS_READ,OPS_K8S_READ}"
-export OPS_ALLOWED_SERVICES="${OPS_ALLOWED_SERVICES:-gateway,auth-service,video-list}"
+export OPS_ALLOWED_SERVICES="${OPS_ALLOWED_SERVICES:-gateway,auth-service,video-list,ticket-order}"
 
 JAR="$(dirname "$0")/../target/ai-ops-agent-0.1.0-SNAPSHOT.jar"
 
@@ -58,14 +58,25 @@ fi
 
 # 如果当前 shell 配置了 HTTP(S) 代理，同步给 JVM。
 # Java 不会读取 http_proxy 环境变量，只能通过系统属性生效。
+# 两个坑：
+#   1) 很多 shell（本机 ~/.zshrc 就是）只导出小写 https_proxy/http_proxy，
+#      只读大写变量会漏掉代理 → JVM 直连模型网关，TLS 握手被掐断，
+#      表现为 SSLHandshakeException: Remote host terminated the handshake。
+#   2) 代理 URL 可能带 user:pass@ 或尾部路径，必须先剥掉再取 host:port。
 JAVA_OPTS="${JAVA_OPTS:-}"
-if [ -n "${HTTPS_PROXY:-}" ]; then
-  PROXY="${HTTPS_PROXY#*://}"
+RAW_PROXY="${HTTPS_PROXY:-${https_proxy:-${HTTP_PROXY:-${http_proxy:-}}}}"
+if [ -n "$RAW_PROXY" ]; then
+  PROXY="${RAW_PROXY#*://}"
+  PROXY="${PROXY##*@}"
+  PROXY="${PROXY%%/*}"
   PROXY_HOST="${PROXY%%:*}"
   PROXY_PORT="${PROXY##*:}"
-  JAVA_OPTS="$JAVA_OPTS -Dhttps.proxyHost=$PROXY_HOST -Dhttps.proxyPort=$PROXY_PORT"
-  JAVA_OPTS="$JAVA_OPTS -Dhttp.proxyHost=$PROXY_HOST -Dhttp.proxyPort=$PROXY_PORT"
-  JAVA_OPTS="$JAVA_OPTS -Dhttp.nonProxyHosts=localhost|127.0.0.1|*.local"
+  if [ -n "$PROXY_HOST" ] && [ -n "$PROXY_PORT" ] && [ "$PROXY_HOST" != "$PROXY_PORT" ]; then
+    JAVA_OPTS="$JAVA_OPTS -Dhttps.proxyHost=$PROXY_HOST -Dhttps.proxyPort=$PROXY_PORT"
+    JAVA_OPTS="$JAVA_OPTS -Dhttp.proxyHost=$PROXY_HOST -Dhttp.proxyPort=$PROXY_PORT"
+    JAVA_OPTS="$JAVA_OPTS -Dhttp.nonProxyHosts=localhost|127.0.0.1|*.local"
+    echo "JVM 代理：$PROXY_HOST:$PROXY_PORT"
+  fi
 fi
 
 # 记录 PID：exec 会保留当前 shell 的 PID，所以 $$ 就是最终的 java 进程号。

@@ -98,7 +98,7 @@ export OPS_TENANT_ID="demo-tenant"
 export OPS_USER_ID="local-developer"
 export OPS_ENVIRONMENT="dev"
 export OPS_PERMISSIONS="OPS_METRICS_READ,OPS_LOGS_READ,OPS_K8S_READ"
-export OPS_ALLOWED_SERVICES="gateway,auth-service,video-list"
+export OPS_ALLOWED_SERVICES="gateway,auth-service,video-list,ticket-order"
 # 多租户数据源具备标签时启用：
 export PROMETHEUS_TENANT_LABEL="tenant_id"
 export PROMETHEUS_ENVIRONMENT_LABEL="environment"
