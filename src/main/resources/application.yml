@@ -5,6 +5,11 @@ server:
 spring:
   application:
     name: ai-ops-agent
+
+# Swagger UI's file input is reliably rendered with OpenAPI 3.0 multipart schemas.
+springdoc:
+  api-docs:
+    version: openapi_3_0
   servlet:
     multipart:
       max-file-size: ${OPS_KNOWLEDGE_MAX_UPLOAD_SIZE:20MB}
