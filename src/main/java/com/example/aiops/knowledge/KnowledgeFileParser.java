@@ -1,6 +1,8 @@
 package com.example.aiops.knowledge;
 
 import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import org.apache.tika.exception.TikaException;
@@ -21,11 +23,11 @@ import org.xml.sax.SAXException;
 public class KnowledgeFileParser {
     private static final int BUFFER_SIZE = 8192;
 
-    public ParsedDocument parse(MultipartFile file, int maxCharacters) {
+    public ParsedDocument parse(MultipartFile file, int maxCharacters, long maxBytes) {
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("Upload file is empty");
         }
-        String filename = safeFilename(file.getOriginalFilename());
+        if (file.getSize() > maxBytes) {\n            throw new IllegalArgumentException("Uploaded file exceeds the configured size limit");\n        }\n        String filename = safeFilename(file.getOriginalFilename());
         String extension = extension(filename);
         if (!("md".equals(extension) || "markdown".equals(extension)
                 || "docx".equals(extension) || "pdf".equals(extension))) {
@@ -62,14 +64,15 @@ public class KnowledgeFileParser {
 
     private String readMarkdown(InputStream input, int maxCharacters) throws Exception {
         StringBuilder content = new StringBuilder(Math.min(maxCharacters, 16 * 1024));
-        byte[] buffer = new byte[BUFFER_SIZE];
-        int read;
-        while ((read = input.read(buffer)) != -1) {
-            String part = new String(buffer, 0, read, StandardCharsets.UTF_8);
-            if (content.length() + part.length() > maxCharacters) {
-                throw new IllegalArgumentException("Extracted document text exceeds the configured character limit");
+        char[] buffer = new char[BUFFER_SIZE];
+        try (Reader reader = new InputStreamReader(input, StandardCharsets.UTF_8)) {
+            int read;
+            while ((read = reader.read(buffer)) != -1) {
+                if (content.length() + read > maxCharacters) {
+                    throw new IllegalArgumentException("Extracted document text exceeds the configured character limit");
+                }
+                content.append(buffer, 0, read);
             }
-            content.append(part);
         }
         return content.toString();
     }
