@@ -74,7 +74,7 @@ V9__enterprise_knowledge_rag.sql：
 | POST | /api/ops/knowledge/search | OPS_KNOWLEDGE_READ | 手动验证知识检索 |
 | Agent Tool | search_operational_knowledge | OPS_KNOWLEDGE_READ | Agent 检索静态知识 |
 
-文件上传使用 multipart/form-data，字段包括 file、externalKey、knowledgeType，以及可选 title、serviceName、environment、requiredPermissions、allowedUserIds。请求体不能设置 tenantId、userId、permissions、indexName。租户和用户从可信 Caller Context 获取。摄取者只能将 ACL user IDs 设置为同租户已 provision 用户；requiredPermissions 必须存在于非 privileged 权限目录。
+文件上传使用 multipart/form-data，字段包括 file、knowledgeType，以及可选 externalKey、title、serviceName、environment、requiredPermissions、allowedUserIds。externalKey 未传或为空时，服务端生成 upload-{UUID} 并在响应中返回；传入时沿用该 key 创建新版本。Swagger UI 地址为 /swagger-ui.html，file 参数提供浏览器本地文件选择控件。请求体不能设置 tenantId、userId、permissions、indexName。租户和用户从可信 Caller Context 获取。摄取者只能将 ACL user IDs 设置为同租户已 provision 用户；requiredPermissions 必须存在于非 privileged 权限目录。
 
 ## 6. Agent 行为规则
 
@@ -117,4 +117,4 @@ CI 仍运行完整 mvn clean verify。部署验收还必须在目标 Elasticsear
 
 ## 9. 当前限制
 
-当前版本支持 JSON 文本摄取，以及 multipart 上传 Markdown、Word（DOC/DOCX）和 PDF；不支持 OCR。上传默认限制 20 MB，解析文本默认限制 200,000 字符，Multipart 超过 1 MB 的部分由 Servlet 容器写入临时文件。上传请求仍同步完成解析、Embedding 和 ES 索引；尚未实现持久化异步摄取队列、外部 Connector、独立 Reranker、RAG 评估门禁或超出 500 个候选文档的分页检索。不要将这些规划能力误报为已实现。
+当前版本支持 JSON 文本摄取，以及 multipart 上传 Markdown、Word（DOC/DOCX）和 PDF；Swagger UI 可用于浏览器选择本地文件；不支持 OCR。上传默认限制 20 MB，解析文本默认限制 200,000 字符，Multipart 超过 1 MB 的部分由 Servlet 容器写入临时文件。上传请求仍同步完成解析、Embedding 和 ES 索引；尚未实现持久化异步摄取队列、外部 Connector、独立 Reranker、RAG 评估门禁或超出 500 个候选文档的分页检索。不要将这些规划能力误报为已实现。
