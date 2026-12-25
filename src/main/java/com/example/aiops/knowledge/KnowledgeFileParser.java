@@ -34,7 +34,7 @@ public class KnowledgeFileParser {
         String extension = extension(filename);
         if (!("md".equals(extension) || "markdown".equals(extension)
                 || "doc".equals(extension) || "docx".equals(extension) || "pdf".equals(extension))) {
-            throw new IllegalArgumentException("Only Markdown, DOCX and PDF files are supported");
+            throw new IllegalArgumentException("Only Markdown, Word and PDF files are supported");
         }
         if (maxCharacters < 1) {
             throw new IllegalArgumentException("Invalid document character limit");
