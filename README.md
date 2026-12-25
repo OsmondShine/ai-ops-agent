@@ -361,15 +361,38 @@ export EMBEDDING_DIMENSIONS=1536
 知识文档 API：
 
 ~~~http
-POST /api/ops/knowledge/documents
-GET  /api/ops/knowledge/documents
+POST   /api/ops/knowledge/documents
+POST   /api/ops/knowledge/documents/upload
+GET    /api/ops/knowledge/documents
 DELETE /api/ops/knowledge/documents/{documentId}
-POST /api/ops/knowledge/search
+POST   /api/ops/knowledge/search
 ~~~
 
-摄取请求包含 externalKey、title、sourceUri、serviceName、environment、knowledgeType、content，以及可选 requiredPermissions / allowedUserIds。tenantId、userId 和授权信息始终来自服务端身份上下文。
+文本摄取请求包含 externalKey、title、sourceUri、serviceName、environment、knowledgeType、content，以及可选 requiredPermissions / allowedUserIds。tenantId、userId 和授权信息始终来自服务端身份上下文。
 
-当前只支持 Markdown / 纯文本 API 摄取；PDF/DOCX/OCR、异步批量摄取、外部知识源 Connector、独立 Reranker、离线评估门禁和大于 500 个候选文档的分页检索尚未实现。详细说明见 [Iteration 8](docs/architecture/iterations/ITERATION-8-ENTERPRISE-RAG.md) 和 [RAG 设计](docs/architecture/RAG-DESIGN.md)。
+文件上传接口使用 multipart/form-data，支持 Markdown（.md/.markdown）、Word（.doc/.docx）和 PDF：
+
+~~~bash
+curl -X POST http://localhost:8080/api/ops/knowledge/documents/upload \
+  -H "Authorization: Bearer <JWT_TOKEN>" \
+  -F "file=@./gateway-runbook.pdf" \
+  -F "externalKey=gateway-runbook-001" \
+  -F "title=Gateway 故障排查手册" \
+  -F "serviceName=gateway" \
+  -F "environment=dev" \
+  -F "knowledgeType=RUNBOOK" \
+  -F "requiredPermissions=OPS_LOGS_READ"
+~~~
+
+上传接口要求调用者具有 OPS_KNOWLEDGE_ADMIN。文件正文由服务端解析后交给现有 KnowledgeChunker 和统一摄取链路，sourceUri 使用 upload:// 文件名标识；不会信任客户端传入的 tenantId/userId。
+
+上传保护配置：
+- 默认单文件上限 20 MB，请求体上限 22 MB，Multipart 临时文件内存阈值 1 MB。
+- 默认解析后文本上限 200,000 字符，避免超大文档造成 Chunk / Embedding 内存和费用失控。
+- 通过 OPS_KNOWLEDGE_MAX_UPLOAD_SIZE、OPS_KNOWLEDGE_MAX_REQUEST_SIZE、OPS_KNOWLEDGE_UPLOAD_MEMORY_THRESHOLD、OPS_KNOWLEDGE_MAX_UPLOAD_BYTES 和 OPS_KNOWLEDGE_MAX_DOCUMENT_CHARS 调整限制。
+- PDF / Word 使用 Apache Tika 提取文本；Markdown 使用 UTF-8 流式读取；Embedding 仍沿用客户端批量大小 32 的请求方式。
+
+注意：当前文件上传请求在 HTTP 请求内完成解析、Chunk、Embedding 和 ES 索引，适合受控大小的文档接入；Embedding 网关较慢或大批量并发上传时仍可能拉长请求耗时。生产高吞吐场景建议下一步将文件落对象存储并通过持久化摄取任务 + RabbitMQ Worker 异步处理，提供 taskId / 状态查询 / 失败重试，而不是单纯扩大 HTTP 超时。详细说明见 [Iteration 8](docs/architecture/iterations/ITERATION-8-ENTERPRISE-RAG.md) 和 [RAG 设计](docs/architecture/RAG-DESIGN.md)。
 
 ## 15. Iteration 9：可观测性与运营（规划中）
 
