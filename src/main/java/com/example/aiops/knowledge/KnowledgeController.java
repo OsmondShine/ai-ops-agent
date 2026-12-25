@@ -5,6 +5,7 @@ import com.example.aiops.config.properties.KnowledgeProperties;
 import com.example.aiops.security.PermissionGuard;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -48,7 +49,7 @@ public class KnowledgeController {
     @PostMapping(value = "/documents/upload", consumes = "multipart/form-data")
     public Map<String,Object> upload(
             @RequestParam("file") MultipartFile file,
-            @RequestParam("externalKey") String externalKey,
+            @RequestParam(value = "externalKey", required = false) String externalKey,
             @RequestParam(value = "title", required = false) String title,
             @RequestParam(value = "serviceName", required = false) String serviceName,
             @RequestParam(value = "environment", required = false) String environment,
@@ -59,11 +60,18 @@ public class KnowledgeController {
         permissions.require(caller, "OPS_KNOWLEDGE_ADMIN");
         var parsed = fileParser.parse(file, properties.getMaxDocumentCharacters(), properties.getMaxUploadBytes());
         String documentTitle = title == null || title.isBlank() ? parsed.filename() : title.trim();
+        String resolvedExternalKey = externalKey == null || externalKey.isBlank()
+                ? "upload-" + UUID.randomUUID()
+                : externalKey.trim();
+        if (resolvedExternalKey.length() > 128) {
+            throw new IllegalArgumentException("externalKey must not exceed 128 characters");
+        }
         String sourceUri = "upload://" + parsed.filename();
         KnowledgeDocumentRequest request = new KnowledgeDocumentRequest(
-                externalKey, documentTitle, sourceUri, serviceName, environment, knowledgeType,
+                resolvedExternalKey, documentTitle, sourceUri, serviceName, environment, knowledgeType,
                 parsed.content(), requiredPermissions, allowedUserIds);
         Map<String,Object> result = new java.util.LinkedHashMap<>(knowledge.ingest(caller, request));
+        result.put("externalKey", resolvedExternalKey);
         result.put("filename", parsed.filename());
         result.put("format", parsed.format());
         result.put("originalSizeBytes", file.getSize());
