@@ -5,6 +5,7 @@ import com.example.aiops.config.properties.KnowledgeProperties;
 import com.example.aiops.security.PermissionGuard;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -13,6 +14,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import org.springframework.web.multipart.MultipartFile;
 
 @RestController
@@ -45,10 +49,13 @@ public class KnowledgeController {
      * existing ingest pipeline remains the single path for ACL, versioning,
      * chunking, embeddings, Elasticsearch indexing and audit.
      */
+    @Operation(summary = "Upload a knowledge document",
+            description = "Select a local Markdown, Word or PDF file. externalKey is optional; the server generates one when omitted.")
     @PostMapping(value = "/documents/upload", consumes = "multipart/form-data")
     public Map<String,Object> upload(
-            @RequestParam("file") MultipartFile file,
-            @RequestParam("externalKey") String externalKey,
+            @Parameter(description = "Select a local .md, .markdown, .doc, .docx or .pdf file")
+            @RequestPart("file") MultipartFile file,
+            @RequestParam(value = "externalKey", required = false) String externalKey,
             @RequestParam(value = "title", required = false) String title,
             @RequestParam(value = "serviceName", required = false) String serviceName,
             @RequestParam(value = "environment", required = false) String environment,
@@ -59,15 +66,27 @@ public class KnowledgeController {
         permissions.require(caller, "OPS_KNOWLEDGE_ADMIN");
         var parsed = fileParser.parse(file, properties.getMaxDocumentCharacters(), properties.getMaxUploadBytes());
         String documentTitle = title == null || title.isBlank() ? parsed.filename() : title.trim();
+        String resolvedExternalKey = resolveExternalKey(externalKey);
         String sourceUri = "upload://" + parsed.filename();
         KnowledgeDocumentRequest request = new KnowledgeDocumentRequest(
-                externalKey, documentTitle, sourceUri, serviceName, environment, knowledgeType,
+                resolvedExternalKey, documentTitle, sourceUri, serviceName, environment, knowledgeType,
                 parsed.content(), requiredPermissions, allowedUserIds);
         Map<String,Object> result = new java.util.LinkedHashMap<>(knowledge.ingest(caller, request));
+        result.put("externalKey", resolvedExternalKey);
         result.put("filename", parsed.filename());
         result.put("format", parsed.format());
         result.put("originalSizeBytes", file.getSize());
         return result;
+    }
+
+    static String resolveExternalKey(String externalKey) {
+        String value = externalKey == null || externalKey.isBlank()
+                ? "upload-" + UUID.randomUUID()
+                : externalKey.trim();
+        if (value.length() > 128) {
+            throw new IllegalArgumentException("externalKey must not exceed 128 characters");
+        }
+        return value;
     }
 
     @GetMapping("/documents")
