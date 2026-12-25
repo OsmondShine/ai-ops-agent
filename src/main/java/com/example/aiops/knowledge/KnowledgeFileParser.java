@@ -27,7 +27,9 @@ public class KnowledgeFileParser {
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("Upload file is empty");
         }
-        if (file.getSize() > maxBytes) {\n            throw new IllegalArgumentException("Uploaded file exceeds the configured size limit");\n        }\n        String filename = safeFilename(file.getOriginalFilename());
+        if (file.getSize() > maxBytes) {
+            throw new IllegalArgumentException("Uploaded file exceeds the configured size limit");
+        }\n        String filename = safeFilename(file.getOriginalFilename());
         String extension = extension(filename);
         if (!("md".equals(extension) || "markdown".equals(extension)
                 || "docx".equals(extension) || "pdf".equals(extension))) {
