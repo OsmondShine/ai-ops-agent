@@ -5,6 +5,11 @@ server:
 spring:
   application:
     name: ai-ops-agent
+  servlet:
+    multipart:
+      max-file-size: ${OPS_KNOWLEDGE_MAX_UPLOAD_SIZE:20MB}
+      max-request-size: ${OPS_KNOWLEDGE_MAX_REQUEST_SIZE:22MB}
+      file-size-threshold: ${OPS_KNOWLEDGE_UPLOAD_MEMORY_THRESHOLD:1MB}
   lifecycle:
     timeout-per-shutdown-phase: ${AGENT_DRAIN_TIMEOUT:5m}
   rabbitmq:
