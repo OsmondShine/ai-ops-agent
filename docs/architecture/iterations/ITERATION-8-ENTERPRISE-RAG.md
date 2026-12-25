@@ -60,19 +60,19 @@ V9__enterprise_knowledge_rag.sql：
 - ElasticsearchKnowledgeIndex：索引映射、Bulk 写入、BM25、kNN、RRF、删除。
 - KnowledgeAclPolicy：环境、服务、权限和用户 ACL 判断。
 - KnowledgeSearchTool：OPS_KNOWLEDGE_READ 只读 Tool。
-- KnowledgeController：知识文档管理和检索 API。
+- KnowledgeFileParser：基于 Apache Tika 解析 Word（DOC/DOCX）和 PDF，Markdown 使用 UTF-8 流式读取，并限制解析字符数。\n- KnowledgeController：知识文档管理、multipart 文件上传和检索 API。
 
 ## 5. API 与权限
 
 | Method | Endpoint | Permission | 用途 |
 |---|---|---|---|
-| POST | /api/ops/knowledge/documents | OPS_KNOWLEDGE_ADMIN | 摄取新文档或创建新版本 |
+| POST | /api/ops/knowledge/documents | OPS_KNOWLEDGE_ADMIN | JSON 文本摄取新文档或创建新版本 |\n| POST | /api/ops/knowledge/documents/upload | OPS_KNOWLEDGE_ADMIN | Multipart 上传 Markdown / DOC / DOCX / PDF 文件并摄取 |
 | GET | /api/ops/knowledge/documents | OPS_KNOWLEDGE_ADMIN | 当前版本元数据 |
 | DELETE | /api/ops/knowledge/documents/{documentId} | OPS_KNOWLEDGE_ADMIN | 删除租户内文档所有版本 |
 | POST | /api/ops/knowledge/search | OPS_KNOWLEDGE_READ | 手动验证知识检索 |
 | Agent Tool | search_operational_knowledge | OPS_KNOWLEDGE_READ | Agent 检索静态知识 |
 
-请求体不能设置 tenantId、userId、permissions、indexName。租户和用户从可信 Caller Context 获取。摄取者只能将 ACL user IDs 设置为同租户已 provision 用户；requiredPermissions 必须存在于非 privileged 权限目录。
+文件上传使用 multipart/form-data，字段包括 file、externalKey、knowledgeType，以及可选 title、serviceName、environment、requiredPermissions、allowedUserIds。请求体不能设置 tenantId、userId、permissions、indexName。租户和用户从可信 Caller Context 获取。摄取者只能将 ACL user IDs 设置为同租户已 provision 用户；requiredPermissions 必须存在于非 privileged 权限目录。
 
 ## 6. Agent 行为规则
 
@@ -115,4 +115,4 @@ CI 仍运行完整 mvn clean verify。部署验收还必须在目标 Elasticsear
 
 ## 9. 当前限制
 
-当前版本只支持 API 提交 Markdown/纯文本；没有 PDF/DOCX/OCR 解析、异步摄取队列、外部 Connector、独立 Reranker、RAG 评估门禁或超出 500 个候选文档的分页检索。不要将这些规划能力误报为已实现。
+当前版本支持 JSON 文本摄取，以及 multipart 上传 Markdown、Word（DOC/DOCX）和 PDF；不支持 OCR。上传默认限制 20 MB，解析文本默认限制 200,000 字符，Multipart 超过 1 MB 的部分由 Servlet 容器写入临时文件。上传请求仍同步完成解析、Embedding 和 ES 索引；尚未实现持久化异步摄取队列、外部 Connector、独立 Reranker、RAG 评估门禁或超出 500 个候选文档的分页检索。不要将这些规划能力误报为已实现。
