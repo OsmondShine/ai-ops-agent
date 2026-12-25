@@ -340,7 +340,7 @@ Iteration 7 引入 Spring Security OAuth2 Resource Server，生产 JWT 校验 Is
 
 Iteration 8 增加受租户、环境、服务和文档 ACL 约束的企业知识检索：
 - MySQL 保存文档版本、ACL 和 active-version；Elasticsearch 专用 dense_vector 索引保存 Chunk 与 Embedding。
-- Markdown / 纯文本接入、标题结构切分、代码块保护、overlap、内容 hash。
+- Markdown / Word（DOC、DOCX）/ PDF 文件接入、标题结构切分、代码块保护、overlap、内容 hash。
 - OpenAI-compatible Embedding API；BM25 + kNN + RRF 混合检索。
 - KnowledgeSearchTool 由 Java Runtime 校验 OPS_KNOWLEDGE_READ；实时 Metrics / Logs / Kubernetes 仍由原 Tools 获取。
 - 返回 citationId 和来源章节，Agent 只能引用实际返回的知识引用。
