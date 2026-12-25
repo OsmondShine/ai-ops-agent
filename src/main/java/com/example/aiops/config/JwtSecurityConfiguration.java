@@ -32,7 +32,8 @@ public class JwtSecurityConfiguration {
     SecurityFilterChain jwtSecurityFilterChain(HttpSecurity http, SecurityAuditService audit) throws Exception {
         http.csrf(csrf->csrf.disable())
             .sessionManagement(s->s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-            .authorizeHttpRequests(a->a.requestMatchers("/actuator/health","/actuator/health/**",\n                    "/swagger-ui.html","/swagger-ui/**","/v3/api-docs/**").permitAll()
+            .authorizeHttpRequests(a->a.requestMatchers("/actuator/health","/actuator/health/**",
+                    "/swagger-ui.html","/swagger-ui/**","/v3/api-docs/**").permitAll()
                     .anyRequest().authenticated())
             .oauth2ResourceServer(o->o.jwt(Customizer.withDefaults()))
             .addFilterAfter(new SecurityAuditFilter(audit),BearerTokenAuthenticationFilter.class);
