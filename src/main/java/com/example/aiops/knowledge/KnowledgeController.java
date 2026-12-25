@@ -3,7 +3,6 @@ package com.example.aiops.knowledge;
 import com.example.aiops.context.OpsCallerContextProvider;
 import com.example.aiops.config.properties.KnowledgeProperties;
 import com.example.aiops.security.PermissionGuard;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -26,8 +25,10 @@ public class KnowledgeController {
     private final KnowledgeProperties properties;
 
     public KnowledgeController(KnowledgeDocumentService knowledge, OpsCallerContextProvider callers,
-                               PermissionGuard permissions) {
+                               PermissionGuard permissions, KnowledgeFileParser fileParser,
+                               KnowledgeProperties properties) {
         this.knowledge = knowledge; this.callers = callers; this.permissions = permissions;
+        this.fileParser = fileParser; this.properties = properties;
     }
 
     @PostMapping("/documents")
