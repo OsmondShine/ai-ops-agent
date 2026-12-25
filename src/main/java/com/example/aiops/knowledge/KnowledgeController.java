@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import org.springframework.web.multipart.MultipartFile;
 
 @RestController
@@ -53,7 +54,8 @@ public class KnowledgeController {
             description = "Select a local Markdown, Word or PDF file. externalKey is optional; the server generates one when omitted.")
     @PostMapping(value = "/documents/upload", consumes = "multipart/form-data")
     public Map<String,Object> upload(
-            @Parameter(description = "Select a local .md, .markdown, .doc, .docx or .pdf file")
+            @Parameter(description = "Select a local .md, .markdown, .doc, .docx or .pdf file",
+                    schema = @Schema(type = "string", format = "binary"))
             @RequestPart("file") MultipartFile file,
             @RequestParam(value = "externalKey", required = false) String externalKey,
             @RequestParam(value = "title", required = false) String title,
