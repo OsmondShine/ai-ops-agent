@@ -370,13 +370,14 @@ POST   /api/ops/knowledge/search
 
 文本摄取请求包含 externalKey、title、sourceUri、serviceName、environment、knowledgeType、content，以及可选 requiredPermissions / allowedUserIds。tenantId、userId 和授权信息始终来自服务端身份上下文。
 
-文件上传接口使用 multipart/form-data，支持 Markdown（.md/.markdown）、Word（.doc/.docx）和 PDF：
+文件上传接口使用 multipart/form-data，支持 Markdown（.md/.markdown）、Word（.doc/.docx）和 PDF。externalKey 为可选参数：传入时用于更新同一外部文档的版本；未传或传空值时服务端自动生成 upload-{UUID}，响应中返回实际 externalKey。
+
+Swagger UI 提供浏览器本地文件选择控件，启动后访问 http://localhost:8080/swagger-ui.html，展开 POST /api/ops/knowledge/documents/upload，点击 file 的 Choose File 选择本机文件，再填写 knowledgeType 等字段并执行。JWT 模式下文档页面匿名可访问，但业务接口仍要求 JWT 和 OPS_KNOWLEDGE_ADMIN；点击 Swagger UI 的 Authorize 输入 Bearer Token。
 
 ~~~bash
 curl -X POST http://localhost:8080/api/ops/knowledge/documents/upload \
   -H "Authorization: Bearer <JWT_TOKEN>" \
   -F "file=@./gateway-runbook.pdf" \
-  -F "externalKey=gateway-runbook-001" \
   -F "title=Gateway 故障排查手册" \
   -F "serviceName=gateway" \
   -F "environment=dev" \
