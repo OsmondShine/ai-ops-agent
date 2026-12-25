@@ -20,6 +20,7 @@
     <properties>
         <java.version>21</java.version>
         <spring-ai.version>2.1.0</spring-ai.version>
+        <tika.version>3.2.2</tika.version>
     </properties>
 
     <dependencyManagement>
