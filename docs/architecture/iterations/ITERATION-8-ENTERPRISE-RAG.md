@@ -60,13 +60,15 @@ V9__enterprise_knowledge_rag.sql：
 - ElasticsearchKnowledgeIndex：索引映射、Bulk 写入、BM25、kNN、RRF、删除。
 - KnowledgeAclPolicy：环境、服务、权限和用户 ACL 判断。
 - KnowledgeSearchTool：OPS_KNOWLEDGE_READ 只读 Tool。
-- KnowledgeFileParser：基于 Apache Tika 解析 Word（DOC/DOCX）和 PDF，Markdown 使用 UTF-8 流式读取，并限制解析字符数。\n- KnowledgeController：知识文档管理、multipart 文件上传和检索 API。
+- KnowledgeFileParser：基于 Apache Tika 解析 Word（DOC/DOCX）和 PDF，Markdown 使用 UTF-8 流式读取，并限制解析字符数。
+- KnowledgeController：知识文档管理、multipart 文件上传和检索 API。
 
 ## 5. API 与权限
 
 | Method | Endpoint | Permission | 用途 |
 |---|---|---|---|
-| POST | /api/ops/knowledge/documents | OPS_KNOWLEDGE_ADMIN | JSON 文本摄取新文档或创建新版本 |\n| POST | /api/ops/knowledge/documents/upload | OPS_KNOWLEDGE_ADMIN | Multipart 上传 Markdown / DOC / DOCX / PDF 文件并摄取 |
+| POST | /api/ops/knowledge/documents | OPS_KNOWLEDGE_ADMIN | JSON 文本摄取新文档或创建新版本 |
+| POST | /api/ops/knowledge/documents/upload | OPS_KNOWLEDGE_ADMIN | Multipart 上传 Markdown / DOC / DOCX / PDF 文件并摄取 |
 | GET | /api/ops/knowledge/documents | OPS_KNOWLEDGE_ADMIN | 当前版本元数据 |
 | DELETE | /api/ops/knowledge/documents/{documentId} | OPS_KNOWLEDGE_ADMIN | 删除租户内文档所有版本 |
 | POST | /api/ops/knowledge/search | OPS_KNOWLEDGE_READ | 手动验证知识检索 |
