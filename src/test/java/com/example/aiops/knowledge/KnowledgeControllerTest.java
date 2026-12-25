@@ -3,6 +3,7 @@ package com.example.aiops.knowledge;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -21,7 +22,7 @@ class KnowledgeControllerTest {
         assertNotEquals(first, second);
         assertEquals(43, first.length());
         assertEquals(43, second.length());
-        assertEquals(true, first.startsWith("upload-"));
+        assertTrue(first.startsWith("upload-"));
     }
 
     @Test
