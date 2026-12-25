@@ -150,7 +150,7 @@ ops:
     index-name: ${OPS_KNOWLEDGE_INDEX:aiops-knowledge-v1}
     chunk-size: ${OPS_KNOWLEDGE_CHUNK_SIZE:1200}
     chunk-overlap: ${OPS_KNOWLEDGE_CHUNK_OVERLAP:150}
-    max-document-characters: ${OPS_KNOWLEDGE_MAX_DOCUMENT_CHARS:200000}
+    max-document-characters: ${OPS_KNOWLEDGE_MAX_DOCUMENT_CHARS:200000}\n    max-upload-bytes: ${OPS_KNOWLEDGE_MAX_UPLOAD_BYTES:20971520}
     default-top-k: ${OPS_KNOWLEDGE_TOP_K:5}
     max-top-k: ${OPS_KNOWLEDGE_MAX_TOP_K:10}
     candidate-k: ${OPS_KNOWLEDGE_CANDIDATE_K:30}
