@@ -9,6 +9,7 @@ public class KnowledgeProperties {
     private int chunkSize = 1200;
     private int chunkOverlap = 150;
     private int maxDocumentCharacters = 200000;
+    private long maxUploadBytes = 20L * 1024 * 1024;
     private int defaultTopK = 5;
     private int maxTopK = 10;
     private int candidateK = 30;
@@ -24,6 +25,8 @@ public class KnowledgeProperties {
     public void setChunkOverlap(int value) { chunkOverlap = value; }
     public int getMaxDocumentCharacters() { return maxDocumentCharacters; }
     public void setMaxDocumentCharacters(int value) { maxDocumentCharacters = value; }
+    public long getMaxUploadBytes() { return maxUploadBytes; }
+    public void setMaxUploadBytes(long value) { maxUploadBytes = value; }
     public int getDefaultTopK() { return defaultTopK; }
     public void setDefaultTopK(int value) { defaultTopK = value; }
     public int getMaxTopK() { return maxTopK; }
