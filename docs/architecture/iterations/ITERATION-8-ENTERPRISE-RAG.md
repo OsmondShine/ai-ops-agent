@@ -28,7 +28,7 @@
 | Java Runtime | 身份、RBAC、ACL 预过滤、检索预算、审计 |
 | LLM | 对检索证据做归纳推理、引用 |
 
-Elasticsearch index：aiops-knowledge-v1（可配置）。使用专用索引，不复用现有日志索引。
+Elasticsearch index：aiops-knowledge-v2（可配置）；aiops-knowledge-v1 保留为旧索引，供迁移和回滚，不自动删除。使用专用索引，不复用现有日志索引。
 
 ### 2.2 文档版本状态
 
@@ -54,7 +54,7 @@ V9__enterprise_knowledge_rag.sql：
 ## 4. Java 组件
 
 - KnowledgeProperties：索引、切分、Top-K、Embedding 模型/维度配置。
-- KnowledgeEmbeddingClient：OpenAI-compatible Embedding API，最多 32 个文本一批，校验维度与有限数值。
+- EmbeddingProvider：供应商无关的向量化契约；BailianEmbeddingProvider 是当前实现，KnowledgeEmbeddingClient 是统一 Facade，摄取和 Query 共用同一 Provider。百炼 text-embedding-v4 使用 1024 维，每批最多 10 条，校验响应顺序、维度和数值。
 - KnowledgeChunker：Markdown 标题路径、fenced code block 识别、长度切分、overlap 和 SHA-256。
 - KnowledgeDocumentService：摄取、版本、ACL、检索、删除和安全审计。
 - ElasticsearchKnowledgeIndex：索引映射、Bulk 写入、BM25、kNN、RRF、删除。
@@ -89,11 +89,16 @@ Agent 系统提示已补充：
 
 ~~~bash
 export OPS_KNOWLEDGE_ENABLED=true
-export OPS_KNOWLEDGE_INDEX=aiops-knowledge-v1
-export EMBEDDING_BASE_URL="https://api.openai.com/v1"
-export EMBEDDING_API_KEY="..."
-export EMBEDDING_MODEL="text-embedding-3-small"
-export EMBEDDING_DIMENSIONS=1536
+export OPS_KNOWLEDGE_INDEX=aiops-knowledge-v2
+export OPS_KNOWLEDGE_LEGACY_INDEX=aiops-knowledge-v1
+export EMBEDDING_PROVIDER=bailian
+export EMBEDDING_BASE_URL="https://YOUR_WORKSPACE_ID.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1"
+export EMBEDDING_API_KEY="百炼新加坡地域 API Key"
+export EMBEDDING_MODEL=text-embedding-v4
+export EMBEDDING_DIMENSIONS=1024
+export EMBEDDING_BATCH_SIZE=10
+export EMBEDDING_TIMEOUT_SECONDS=60
+export EMBEDDING_MAX_RETRIES=3
 ~~~
 
 本地模式默认授予知识管理和读取权限，方便开发；生产 JWT 模式仍须通过 Iteration 7 IAM API/DB bootstrap 给租户角色明确分配 OPS_KNOWLEDGE_READ / OPS_KNOWLEDGE_ADMIN。
@@ -115,6 +120,12 @@ CI 仍运行完整 mvn clean verify。部署验收还必须在目标 Elasticsear
 - Embedding 超时、维度不匹配、ES 断连时 fail closed。
 - 数据规模、检索延迟、索引容量和并发压测。
 
-## 9. 当前限制
+## 9. 百炼切换与索引迁移
+
+新索引默认 aiops-knowledge-v2，向量模型 text-embedding-v4、1024 维。旧索引 aiops-knowledge-v1 保留，应用不会删除或覆盖它。目标索引不存在时按当前配置创建；已存在时启动首次索引访问会检查 embedding.dims，不匹配则 fail fast。
+
+MySQL 仅保存文档版本元数据、ACL 和 content_hash，Chunk 正文保存在 Elasticsearch。新索引创建后不会自动包含旧索引数据。正式切换前必须从旧索引读取 ACTIVE 文档版本的 Chunk 正文与完整元数据，使用当前 Bailian Provider 重新向量化，保留 tenant/document/version/chunk/ACL 字段写入 v2；核对文档版本数、Chunk 数、ACL 字段和向量维度后，再切换业务配置。若旧 ES Chunk 正文不可恢复，必须从原始文件重新上传（相同 externalKey 创建新版本）；不能从 content_hash 反推正文。迁移期间保留 v1 以便回滚。本次代码不自动执行批量迁移。
+
+## 10. 当前限制
 
 当前版本支持 JSON 文本摄取，以及 multipart 上传 Markdown、Word（DOC/DOCX）和 PDF；Swagger UI 可用于浏览器选择本地文件；不支持 OCR。上传默认限制 20 MB，解析文本默认限制 200,000 字符，Multipart 超过 1 MB 的部分由 Servlet 容器写入临时文件。上传请求仍同步完成解析、Embedding 和 ES 索引；尚未实现持久化异步摄取队列、外部 Connector、独立 Reranker、RAG 评估门禁或超出 500 个候选文档的分页检索。不要将这些规划能力误报为已实现。

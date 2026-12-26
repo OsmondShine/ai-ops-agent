@@ -349,14 +349,16 @@ Iteration 8 增加受租户、环境、服务和文档 ACL 约束的企业知识
 
 ~~~bash
 export OPS_KNOWLEDGE_ENABLED=true
-export OPS_KNOWLEDGE_INDEX=aiops-knowledge-v1
-# auto（默认）：优先远程 Embedding，模型不存在/握手失败时回退本地哈希向量（离线可用）；
-# remote：只用远程；local：只用本地
-export EMBEDDING_PROVIDER="auto"
-export EMBEDDING_BASE_URL="https://api.openai.com/v1"
-export EMBEDDING_API_KEY="替换为 Embedding API Key"
-export EMBEDDING_MODEL="text-embedding-3-small"
-export EMBEDDING_DIMENSIONS=1536
+export OPS_KNOWLEDGE_INDEX=aiops-knowledge-v2
+export OPS_KNOWLEDGE_LEGACY_INDEX=aiops-knowledge-v1
+export EMBEDDING_PROVIDER=bailian
+export EMBEDDING_BASE_URL="https://YOUR_WORKSPACE_ID.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1"
+export EMBEDDING_API_KEY="百炼新加坡地域 API Key"
+export EMBEDDING_MODEL=text-embedding-v4
+export EMBEDDING_DIMENSIONS=1024
+export EMBEDDING_BATCH_SIZE=10
+export EMBEDDING_TIMEOUT_SECONDS=60
+export EMBEDDING_MAX_RETRIES=3
 ~~~
 
 生产 JWT 模式必须在 Iteration 7 IAM 中为知识管理员授予 OPS_KNOWLEDGE_ADMIN，为检索用户授予 OPS_KNOWLEDGE_READ。不要在生产环境通过本地模拟身份配置授权。
@@ -394,7 +396,7 @@ curl -X POST http://localhost:8080/api/ops/knowledge/documents/upload \
 - 默认单文件上限 20 MB，请求体上限 22 MB，Multipart 临时文件内存阈值 1 MB。
 - 默认解析后文本上限 200,000 字符，避免超大文档造成 Chunk / Embedding 内存和费用失控。
 - 通过 OPS_KNOWLEDGE_MAX_UPLOAD_SIZE、OPS_KNOWLEDGE_MAX_REQUEST_SIZE、OPS_KNOWLEDGE_UPLOAD_MEMORY_THRESHOLD、OPS_KNOWLEDGE_MAX_UPLOAD_BYTES 和 OPS_KNOWLEDGE_MAX_DOCUMENT_CHARS 调整限制。
-- PDF / Word 使用 Apache Tika 提取文本；Markdown 使用 UTF-8 流式读取；Embedding 仍沿用客户端批量大小 32 的请求方式。
+- PDF / Word 使用 Apache Tika 提取文本；Markdown 使用 UTF-8 流式读取；Embedding 使用百炼 text-embedding-v4，1024 维，每批最多 10 条；API Key 只从环境变量读取。旧索引保留，新索引 v2 不会自动导入旧 Chunk。请按 Iteration 8 架构文档执行 re-embedding/backfill 后再正式切换。
 
 注意：当前文件上传请求在 HTTP 请求内完成解析、Chunk、Embedding 和 ES 索引，适合受控大小的文档接入；Embedding 网关较慢或大批量并发上传时仍可能拉长请求耗时。生产高吞吐场景建议下一步将文件落对象存储并通过持久化摄取任务 + RabbitMQ Worker 异步处理，提供 taskId / 状态查询 / 失败重试，而不是单纯扩大 HTTP 超时。详细说明见 [Iteration 8](docs/architecture/iterations/ITERATION-8-ENTERPRISE-RAG.md) 和 [RAG 设计](docs/architecture/RAG-DESIGN.md)。
 

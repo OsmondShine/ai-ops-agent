@@ -138,6 +138,7 @@ public class ElasticsearchKnowledgeIndex {
     private void ensureIndex() {
         try {
             client.head().uri("/{index}", properties.getIndexName()).headers(this::applyAuthentication).retrieve().toBodilessEntity();
+            validateEmbeddingMapping();
             return;
         } catch (HttpClientErrorException.NotFound missing) {
             Map<String,Object> fields = new LinkedHashMap<>();
@@ -160,6 +161,25 @@ public class ElasticsearchKnowledgeIndex {
                     "index", true, "similarity", "cosine"));
             client.put().uri("/{index}", properties.getIndexName()).headers(this::applyAuthentication).contentType(MediaType.APPLICATION_JSON)
                     .body(Map.of("mappings", Map.of("properties", fields))).retrieve().toBodilessEntity();
+        }
+    }
+
+    private void validateEmbeddingMapping() {
+        Map<String,Object> response = client.get().uri("/{index}/_mapping", properties.getIndexName())
+                .headers(this::applyAuthentication).retrieve().body(MAP_TYPE);
+        Object index = response == null ? null : response.get(properties.getIndexName());
+        if (!(index instanceof Map<?,?> indexMap)
+                || !(indexMap.get("mappings") instanceof Map<?,?> mappings)
+                || !(mappings.get("properties") instanceof Map<?,?> fields)
+                || !(fields.get("embedding") instanceof Map<?,?> embedding)
+                || !(embedding.get("dims") instanceof Number dims)) {
+            throw new IllegalStateException("Knowledge index is missing the embedding.dims mapping");
+        }
+        if (dims.intValue() != properties.getEmbedding().getDimensions()) {
+            throw new IllegalStateException("Knowledge index '" + properties.getIndexName() + "' has "
+                    + dims.intValue() + " dimensions, configured provider has "
+                    + properties.getEmbedding().getDimensions()
+                    + "; use a new index and re-embed source chunks rather than mixing vectors");
         }
     }
 

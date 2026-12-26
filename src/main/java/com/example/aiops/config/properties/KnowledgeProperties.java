@@ -5,7 +5,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "ops.knowledge")
 public class KnowledgeProperties {
     private boolean enabled = true;
-    private String indexName = "aiops-knowledge-v1";
+    private String indexName = "aiops-knowledge-v2";
+    private String legacyIndexName = "aiops-knowledge-v1";
     private int chunkSize = 1200;
     private int chunkOverlap = 150;
     private int maxDocumentCharacters = 200000;
@@ -19,6 +20,8 @@ public class KnowledgeProperties {
     public void setEnabled(boolean value) { enabled = value; }
     public String getIndexName() { return indexName; }
     public void setIndexName(String value) { indexName = value; }
+    public String getLegacyIndexName() { return legacyIndexName; }
+    public void setLegacyIndexName(String value) { legacyIndexName = value; }
     public int getChunkSize() { return chunkSize; }
     public void setChunkSize(int value) { chunkSize = value; }
     public int getChunkOverlap() { return chunkOverlap; }
@@ -38,11 +41,14 @@ public class KnowledgeProperties {
 
     public static class Embedding {
         /** auto：优先远程，失败后回退本地哈希向量；remote：只用远程；local：只用本地。 */
-        private String provider = "auto";
-        private String baseUrl = "https://api-inference.modelscope.cn/v1/";
+        private String provider = "bailian";
+        private String baseUrl = "https://YOUR_WORKSPACE_ID.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1";
         private String apiKey = "";
-        private String model = "Qwen/Qwen3-Embedding-0.6B";
-        private int dimensions = 1536;
+        private String model = "text-embedding-v4";
+        private int dimensions = 1024;
+        private int batchSize = 10;
+        private int timeoutSeconds = 60;
+        private int maxRetries = 3;
 
         public String getProvider() { return provider; }
         public void setProvider(String value) { provider = value; }
@@ -54,5 +60,11 @@ public class KnowledgeProperties {
         public void setModel(String value) { model = value; }
         public int getDimensions() { return dimensions; }
         public void setDimensions(int value) { dimensions = value; }
+        public int getBatchSize() { return batchSize; }
+        public void setBatchSize(int value) { batchSize = value; }
+        public int getTimeoutSeconds() { return timeoutSeconds; }
+        public void setTimeoutSeconds(int value) { timeoutSeconds = value; }
+        public int getMaxRetries() { return maxRetries; }
+        public void setMaxRetries(int value) { maxRetries = value; }
     }
 }

@@ -158,7 +158,8 @@ ops:
     allowed-namespaces: ${KUBERNETES_ALLOWED_NAMESPACES:default}
   knowledge:
     enabled: ${OPS_KNOWLEDGE_ENABLED:true}
-    index-name: ${OPS_KNOWLEDGE_INDEX:aiops-knowledge-v1}
+    index-name: ${OPS_KNOWLEDGE_INDEX:aiops-knowledge-v2}
+    legacy-index-name: ${OPS_KNOWLEDGE_LEGACY_INDEX:aiops-knowledge-v1}
     chunk-size: ${OPS_KNOWLEDGE_CHUNK_SIZE:1200}
     chunk-overlap: ${OPS_KNOWLEDGE_CHUNK_OVERLAP:150}
     max-document-characters: ${OPS_KNOWLEDGE_MAX_DOCUMENT_CHARS:200000}
@@ -167,12 +168,15 @@ ops:
     max-top-k: ${OPS_KNOWLEDGE_MAX_TOP_K:10}
     candidate-k: ${OPS_KNOWLEDGE_CANDIDATE_K:30}
     embedding:
-      # auto：优先远程 embedding，失败（模型不存在/握手失败）时回退本地哈希向量；remote/local 强制指定
-      provider: ${EMBEDDING_PROVIDER:auto}
-      base-url: ${EMBEDDING_BASE_URL:${LLM_GATEWAY_BASE_URL:https://api-inference.modelscope.cn/v1/}}
-      api-key: ${EMBEDDING_API_KEY:${LLM_API_KEY:}}
-      model: ${EMBEDDING_MODEL:Qwen/Qwen3-Embedding-0.6B}
-      dimensions: ${EMBEDDING_DIMENSIONS:1536}
+      # Bailian Singapore Workspace endpoint; replace YOUR_WORKSPACE_ID via EMBEDDING_BASE_URL.
+      provider: ${EMBEDDING_PROVIDER:bailian}
+      base-url: ${EMBEDDING_BASE_URL:https://YOUR_WORKSPACE_ID.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1}
+      api-key: ${EMBEDDING_API_KEY:}
+      model: ${EMBEDDING_MODEL:text-embedding-v4}
+      dimensions: ${EMBEDDING_DIMENSIONS:1024}
+      batch-size: ${EMBEDDING_BATCH_SIZE:10}
+      timeout-seconds: ${EMBEDDING_TIMEOUT_SECONDS:60}
+      max-retries: ${EMBEDDING_MAX_RETRIES:3}
   local-context:
     tenant-id: ${OPS_TENANT_ID:demo-tenant}
     user-id: ${OPS_USER_ID:local-developer}
