@@ -350,6 +350,9 @@ Iteration 8 增加受租户、环境、服务和文档 ACL 约束的企业知识
 ~~~bash
 export OPS_KNOWLEDGE_ENABLED=true
 export OPS_KNOWLEDGE_INDEX=aiops-knowledge-v1
+# auto（默认）：优先远程 Embedding，模型不存在/握手失败时回退本地哈希向量（离线可用）；
+# remote：只用远程；local：只用本地
+export EMBEDDING_PROVIDER="auto"
 export EMBEDDING_BASE_URL="https://api.openai.com/v1"
 export EMBEDDING_API_KEY="替换为 Embedding API Key"
 export EMBEDDING_MODEL="text-embedding-3-small"

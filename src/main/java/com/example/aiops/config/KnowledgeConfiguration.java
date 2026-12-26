@@ -14,8 +14,10 @@ public class KnowledgeConfiguration {
     @Qualifier("knowledgeRequestFactory")
     JdkClientHttpRequestFactory knowledgeRequestFactory() {
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(
-                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build());
-        factory.setReadTimeout(Duration.ofSeconds(45));
+                HttpClient.newBuilder()
+                        .version(HttpClient.Version.HTTP_1_1)
+                        .connectTimeout(Duration.ofSeconds(10)).build());
+        factory.setReadTimeout(Duration.ofSeconds(60));
         return factory;
     }
     @Bean

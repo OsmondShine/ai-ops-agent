@@ -5,6 +5,15 @@ set -euo pipefail
 
 export SERVER_PORT="${SERVER_PORT:-8080}"
 
+# 非交互环境（后台 setsid / IDE 终端 / 工具调用）不会加载 ~/.zshrc，
+# LLM_API_KEY 为空会让诊断在调用模型时返回 401。这里兜底从 ~/.zshrc 读取。
+if [ -z "${LLM_API_KEY:-}" ] && [ -f "$HOME/.zshrc" ]; then
+  _llm_key=$(grep -E '^[[:space:]]*export[[:space:]]+LLM_API_KEY=' "$HOME/.zshrc" | tail -1 \
+    | sed -E 's/^[^=]*=//; s/^["'"'"']//; s/["'"'"']$//')
+  [ -n "$_llm_key" ] && export LLM_API_KEY="$_llm_key"
+  unset _llm_key
+fi
+
 # 日志目录：优先外接数据卷，卷没挂载时退回项目内 ./logs
 DEFAULT_LOG_DIR="/Volumes/AIOpsData/logs"
 if [ -z "${AIOPS_LOG_DIR:-}" ] && mkdir -p "$DEFAULT_LOG_DIR" 2>/dev/null; then
@@ -18,7 +27,7 @@ export PROMETHEUS_URL="${PROMETHEUS_URL:-http://localhost:9090}"
 export PROMETHEUS_SERVICE_LABEL="${PROMETHEUS_SERVICE_LABEL:-application}"
 
 export ELASTICSEARCH_URL="${ELASTICSEARCH_URL:-http://localhost:9200}"
-export ELASTICSEARCH_INDEX_PATTERN="${ELASTICSEARCH_INDEX_PATTERN:-logs-*}"
+export ELASTICSEARCH_INDEX_PATTERN="${ELASTICSEARCH_INDEX_PATTERN:-logs-*,order-*}"
 
 export KUBERNETES_API_URL="${KUBERNETES_API_URL:-https://127.0.0.1:6550}"
 export KUBERNETES_TOKEN_FILE="${KUBERNETES_TOKEN_FILE:-/Volumes/AIOpsData/k8s-token}"
@@ -29,8 +38,8 @@ export KUBERNETES_ALLOWED_NAMESPACES="${KUBERNETES_ALLOWED_NAMESPACES:-default}"
 export OPS_TENANT_ID="${OPS_TENANT_ID:-demo-tenant}"
 export OPS_USER_ID="${OPS_USER_ID:-local-developer}"
 export OPS_ENVIRONMENT="${OPS_ENVIRONMENT:-dev}"
-export OPS_PERMISSIONS="${OPS_PERMISSIONS:-OPS_METRICS_READ,OPS_LOGS_READ,OPS_K8S_READ}"
-export OPS_ALLOWED_SERVICES="${OPS_ALLOWED_SERVICES:-gateway,auth-service,video-list}"
+export OPS_PERMISSIONS="${OPS_PERMISSIONS:-OPS_AGENT_EXECUTE,OPS_RUN_READ,OPS_RUN_CANCEL,OPS_RUN_RETRY,OPS_TOOL_CATALOG_READ,OPS_METRICS_READ,OPS_LOGS_READ,OPS_K8S_READ,OPS_KNOWLEDGE_READ,OPS_KNOWLEDGE_ADMIN}"
+export OPS_ALLOWED_SERVICES="${OPS_ALLOWED_SERVICES:-gateway,auth-service,video-list,ticket-order}"
 
 JAR="$(dirname "$0")/../target/ai-ops-agent-0.1.0-SNAPSHOT.jar"
 
@@ -58,14 +67,21 @@ fi
 
 # 如果当前 shell 配置了 HTTP(S) 代理，同步给 JVM。
 # Java 不会读取 http_proxy 环境变量，只能通过系统属性生效。
+# 兼容大小写变量、user:pass@ 凭据与尾部路径；ModelScope 网关直连可用，
+# 走代理/被 TLS 拦截时会出现 "Remote host terminated the handshake"，因此固定绕过代理。
 JAVA_OPTS="${JAVA_OPTS:-}"
-if [ -n "${HTTPS_PROXY:-}" ]; then
-  PROXY="${HTTPS_PROXY#*://}"
+PROXY_URL="${HTTPS_PROXY:-${https_proxy:-${HTTP_PROXY:-${http_proxy:-}}}}"
+if [ -n "$PROXY_URL" ]; then
+  PROXY="${PROXY_URL#*://}"
+  PROXY="${PROXY##*@}"
+  PROXY="${PROXY%%/*}"
   PROXY_HOST="${PROXY%%:*}"
   PROXY_PORT="${PROXY##*:}"
-  JAVA_OPTS="$JAVA_OPTS -Dhttps.proxyHost=$PROXY_HOST -Dhttps.proxyPort=$PROXY_PORT"
-  JAVA_OPTS="$JAVA_OPTS -Dhttp.proxyHost=$PROXY_HOST -Dhttp.proxyPort=$PROXY_PORT"
-  JAVA_OPTS="$JAVA_OPTS -Dhttp.nonProxyHosts=localhost|127.0.0.1|*.local"
+  if [ -n "$PROXY_HOST" ] && [ -n "$PROXY_PORT" ] && [ "$PROXY_HOST" != "$PROXY_PORT" ]; then
+    JAVA_OPTS="$JAVA_OPTS -Dhttps.proxyHost=$PROXY_HOST -Dhttps.proxyPort=$PROXY_PORT"
+    JAVA_OPTS="$JAVA_OPTS -Dhttp.proxyHost=$PROXY_HOST -Dhttp.proxyPort=$PROXY_PORT"
+    JAVA_OPTS="$JAVA_OPTS -Dhttp.nonProxyHosts=localhost|127.0.0.1|*.local|api-inference.modelscope.cn|*.modelscope.cn"
+  fi
 fi
 
 # 记录 PID：exec 会保留当前 shell 的 PID，所以 $$ 就是最终的 java 进程号。

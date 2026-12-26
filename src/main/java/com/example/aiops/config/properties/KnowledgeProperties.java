@@ -37,11 +37,15 @@ public class KnowledgeProperties {
     public void setEmbedding(Embedding value) { embedding = value; }
 
     public static class Embedding {
-        private String baseUrl = "https://api.openai.com/v1";
+        /** auto：优先远程，失败后回退本地哈希向量；remote：只用远程；local：只用本地。 */
+        private String provider = "auto";
+        private String baseUrl = "https://api-inference.modelscope.cn/v1/";
         private String apiKey = "";
-        private String model = "text-embedding-3-small";
+        private String model = "Qwen/Qwen3-Embedding-0.6B";
         private int dimensions = 1536;
 
+        public String getProvider() { return provider; }
+        public void setProvider(String value) { provider = value; }
         public String getBaseUrl() { return baseUrl; }
         public void setBaseUrl(String value) { baseUrl = value; }
         public String getApiKey() { return apiKey; }

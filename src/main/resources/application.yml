@@ -5,11 +5,6 @@ server:
 spring:
   application:
     name: ai-ops-agent
-
-# Swagger UI's file input is reliably rendered with OpenAPI 3.0 multipart schemas.
-springdoc:
-  api-docs:
-    version: openapi_3_0
   servlet:
     multipart:
       max-file-size: ${OPS_KNOWLEDGE_MAX_UPLOAD_SIZE:20MB}
@@ -58,7 +53,7 @@ springdoc:
       api-key: ${LLM_API_KEY:}
       timeout: 600s
       chat:
-        model: ${LLM_MODEL:deepseek-ai/DeepSeek-V4-Pro-0813}
+        model: ${LLM_MODEL:Qwen/Qwen3.8-Flash-Next}
         temperature: 0.1
         parallel-tool-calls: false
     tools:
@@ -66,6 +61,12 @@ springdoc:
       limits:
         max-calls-per-tool-default: 4
         max-total-tool-calls: 8
+
+# Swagger UI 的 multipart 文件选择框需要 OpenAPI 3.0 才能正确渲染。
+springdoc:
+  api-docs:
+    version: openapi_3_0
+
 management:
   endpoints:
     web:
@@ -101,11 +102,11 @@ ops:
       policy-version: ${AGENT_SECURITY_POLICY_VERSION:v1}
     max-lookback-minutes: 120
     default-lookback-minutes: 30
-    max-llm-iterations: 8
-    max-tool-calls: 8
+    max-llm-iterations: 12
+    max-tool-calls: 12
     max-execution-seconds: 600
     max-llm-call-seconds: 120
-    max-total-tokens: 32000
+    max-total-tokens: 160000
     max-messages: 64
     max-tool-call-arguments-bytes: 16384
     max-tool-result-bytes: 32768
@@ -166,9 +167,11 @@ ops:
     max-top-k: ${OPS_KNOWLEDGE_MAX_TOP_K:10}
     candidate-k: ${OPS_KNOWLEDGE_CANDIDATE_K:30}
     embedding:
-      base-url: ${EMBEDDING_BASE_URL:${LLM_GATEWAY_BASE_URL:https://api.openai.com/v1}}
+      # auto：优先远程 embedding，失败（模型不存在/握手失败）时回退本地哈希向量；remote/local 强制指定
+      provider: ${EMBEDDING_PROVIDER:auto}
+      base-url: ${EMBEDDING_BASE_URL:${LLM_GATEWAY_BASE_URL:https://api-inference.modelscope.cn/v1/}}
       api-key: ${EMBEDDING_API_KEY:${LLM_API_KEY:}}
-      model: ${EMBEDDING_MODEL:text-embedding-3-small}
+      model: ${EMBEDDING_MODEL:Qwen/Qwen3-Embedding-0.6B}
       dimensions: ${EMBEDDING_DIMENSIONS:1536}
   local-context:
     tenant-id: ${OPS_TENANT_ID:demo-tenant}

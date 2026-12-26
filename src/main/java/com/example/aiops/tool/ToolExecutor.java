@@ -80,6 +80,7 @@ public class ToolExecutor {
                                        ApprovalGrant approvalGrant) {
         AgentTool tool = registry.getRequired(toolName);
         ToolDescriptor descriptor = tool.descriptor();
+        final Map<String, Object> effectiveArguments = clampLookback(arguments, context);
 
         if (descriptor.riskLevel() != ToolRiskLevel.READ_ONLY
                 && (approvalGrant == null || !approvalGrant.matches(context.taskId(), approvalBindingId, toolName))) {
@@ -120,7 +121,7 @@ public class ToolExecutor {
             future = toolExecutor.submit(() -> {
                 OpsLogContext.restore(mdc);
                 try {
-                    return tool.execute(arguments, context);
+                    return tool.execute(effectiveArguments, context);
                 } finally {
                     OpsLogContext.clear();
                 }
@@ -167,6 +168,40 @@ public class ToolExecutor {
             log.debug("Tool failure detail: name={}, taskId={}", toolName, context.taskId(), cause);
             throw new ToolExecutionException(toolName, "Tool execution failed", cause);
         }
+    }
+
+    /**
+     * 工具说明里 lookbackMinutes 写的是 1~120，但本次诊断请求可能只授权了更小的回看窗口
+     * （例如请求 lookbackMinutes=30）。模型按说明传 60 会被工具校验拒绝，随后反复重试直到
+     * 耗尽迭代预算。这里统一按本次上下文的上限截断，而不是把错误抛给模型。
+     */
+    private static Map<String, Object> clampLookback(Map<String, Object> arguments,
+                                                     ToolExecutionContext context) {
+        if (arguments == null || !arguments.containsKey("lookbackMinutes")) {
+            return arguments;
+        }
+        Object value = arguments.get("lookbackMinutes");
+        Integer minutes = null;
+        if (value instanceof Number number && number.doubleValue() == number.intValue()) {
+            minutes = number.intValue();
+        } else if (value instanceof String text) {
+            try {
+                minutes = Integer.parseInt(text.trim());
+            } catch (NumberFormatException ignored) {
+                return arguments;
+            }
+        }
+        if (minutes == null) {
+            return arguments;
+        }
+        int max = Math.max(1, context.maxLookbackMinutes());
+        int clamped = Math.max(1, Math.min(minutes, max));
+        if (clamped == minutes) {
+            return arguments;
+        }
+        Map<String, Object> copy = new java.util.LinkedHashMap<>(arguments);
+        copy.put("lookbackMinutes", clamped);
+        return copy;
     }
 
     private void failStep(StepRef step, Throwable error) {

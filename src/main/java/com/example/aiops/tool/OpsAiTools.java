@@ -62,13 +62,32 @@ public class OpsAiTools {
         this.toolExecutor = toolExecutor;
     }
 
+    /**
+     * 工具参数说明里写的是 1~120，但本次诊断请求可能只授权了更小的回看窗口（如 30 分钟）。
+     * 模型按说明传 60 会被下游校验拒绝并反复重试，最终耗尽迭代预算，
+     * 因此在这里按本次上下文的上限做截断，而不是把错误抛给模型。
+     */
+    private static int clampLookback(int requested, ToolContext toolContext) {
+        int max = 30;
+        Object value = toolContext == null ? null : toolContext.getContext().get("maxLookbackMinutes");
+        if (value != null) {
+            try {
+                max = Integer.parseInt(value.toString());
+            } catch (NumberFormatException ignored) {
+                // keep default 30
+            }
+        }
+        max = Math.max(1, max);
+        return Math.max(1, Math.min(requested, max));
+    }
+
     @Tool(name = "query_service_metrics", description = "查询指定服务最近一段时间的 QPS、5xx 错误速率、P95 延迟和 JVM Heap 使用量。只读工具。")
     public Map<String, Object> queryServiceMetrics(
             @ToolParam(description = "微服务名称，例如 gateway") String serviceName,
             @ToolParam(description = "查询最近多少分钟，1 到 120 之间") int lookbackMinutes,
             ToolContext toolContext) {
         return toolExecutor.execute("query_service_metrics",
-                Map.of("serviceName", serviceName, "lookbackMinutes", lookbackMinutes),
+                Map.of("serviceName", serviceName, "lookbackMinutes", clampLookback(lookbackMinutes, toolContext)),
                 ToolExecutionContext.from(toolContext.getContext()));
     }
 
@@ -86,7 +105,7 @@ public class OpsAiTools {
             ToolContext toolContext) {
         Map<String, Object> args = new java.util.LinkedHashMap<>();
         args.put("serviceName", serviceName);
-        args.put("lookbackMinutes", lookbackMinutes);
+        args.put("lookbackMinutes", clampLookback(lookbackMinutes, toolContext));
         args.put("topN", topN == null ? 10 : topN);
         return toolExecutor.execute("analyze_http_traffic", args,
                 ToolExecutionContext.from(toolContext.getContext()));
@@ -124,7 +143,7 @@ public class OpsAiTools {
                 Map.of("serviceName", serviceName,
                         "keyword", keyword == null ? "" : keyword,
                         "logType", logType == null ? "" : logType,
-                        "lookbackMinutes", lookbackMinutes,
+                        "lookbackMinutes", clampLookback(lookbackMinutes, toolContext),
                         "size", 10),
                 ToolExecutionContext.from(toolContext.getContext()));
     }
