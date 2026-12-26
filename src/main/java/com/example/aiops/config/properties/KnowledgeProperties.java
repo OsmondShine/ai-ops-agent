@@ -40,7 +40,7 @@ public class KnowledgeProperties {
     public void setEmbedding(Embedding value) { embedding = value; }
 
     public static class Embedding {
-        /** auto：优先远程，失败后回退本地哈希向量；remote：只用远程；local：只用本地。 */
+        /** Provider identifier; provider implementations are selected by Spring configuration. */
         private String provider = "bailian";
         private String baseUrl = "https://YOUR_WORKSPACE_ID.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1";
         private String apiKey = "";

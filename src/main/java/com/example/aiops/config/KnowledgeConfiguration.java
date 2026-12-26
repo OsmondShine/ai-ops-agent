@@ -12,12 +12,12 @@ import org.springframework.web.client.RestClient;
 public class KnowledgeConfiguration {
     @Bean
     @Qualifier("knowledgeRequestFactory")
-    JdkClientHttpRequestFactory knowledgeRequestFactory() {
+    JdkClientHttpRequestFactory knowledgeRequestFactory(KnowledgeProperties properties) {
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(
                 HttpClient.newBuilder()
                         .version(HttpClient.Version.HTTP_1_1)
                         .connectTimeout(Duration.ofSeconds(10)).build());
-        factory.setReadTimeout(Duration.ofSeconds(60));
+        factory.setReadTimeout(Duration.ofSeconds(properties.getEmbedding().getTimeoutSeconds()));
         return factory;
     }
     @Bean

@@ -8,6 +8,7 @@ import java.util.Map;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.HttpServerErrorException;
@@ -16,6 +17,7 @@ import org.springframework.web.client.RestClient;
 
 /** Singapore Alibaba Cloud Model Studio (Bailian) OpenAI-compatible text-embedding-v4 provider. */
 @Component
+@ConditionalOnProperty(prefix = "ops.knowledge.embedding", name = "provider", havingValue = "bailian", matchIfMissing = true)
 public class BailianEmbeddingProvider implements EmbeddingProvider {
     private static final ParameterizedTypeReference<Map<String, Object>> RESPONSE =
             new ParameterizedTypeReference<>() {};
