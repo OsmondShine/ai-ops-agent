@@ -38,9 +38,11 @@ PROCESSING -> ACTIVE -> SUPERSEDED，摄取失败为 FAILED，删除为 DELETED�
 
 - BM25：multi_match(title^3, content, section_path)。
 - Vector：Elasticsearch dense_vector kNN，cosine similarity。
-- 两路结果按 chunk_id 使用 RRF（1 / (60 + rank)）合并。
+- 两路结果按 chunk_id 使用 RRF（1 / (60 + rank)）合并；RRF 只融合排序，不代表相关性概率。
 - 默认 Top-K 5，最大 10；候选 K 默认 30。
-- MySQL 授权文档版本被转换成 ES filter，先授权后检索，不允许先召回后在 Prompt 层过滤。
+- 服务范围默认 STRICT：MySQL 和 Elasticsearch 均只允许当前 serviceName；service_name 为空/NULL 的历史通用文档视为 GLOBAL，只有 includeGlobal=true 才参与。
+- MySQL 当前 ACTIVE 版本与 ACL 先过滤，再将授权文档版本转换成 ES filter；不允许先召回后在 Prompt 层过滤。
+- 暂不接入 Reranker；BM25 + kNN + RRF 的相关性质量仍需离线评估。
 
 ## 3. 数据库 Migration
 
@@ -71,10 +73,17 @@ V9__enterprise_knowledge_rag.sql：
 | POST | /api/ops/knowledge/documents/upload | OPS_KNOWLEDGE_ADMIN | Multipart 上传 Markdown / DOC / DOCX / PDF 文件并摄取 |
 | GET | /api/ops/knowledge/documents | OPS_KNOWLEDGE_ADMIN | 当前版本元数据 |
 | DELETE | /api/ops/knowledge/documents/{documentId} | OPS_KNOWLEDGE_ADMIN | 删除租户内文档所有版本 |
-| POST | /api/ops/knowledge/search | OPS_KNOWLEDGE_READ | 手动验证知识检索 |
+| POST | /api/ops/knowledge/search | OPS_KNOWLEDGE_READ | 手动验证知识检索，支持 includeGlobal 和 retrievalMode=CHUNK/DOCUMENT |
 | Agent Tool | search_operational_knowledge | OPS_KNOWLEDGE_READ | Agent 检索静态知识 |
 
 文件上传使用 multipart/form-data，字段包括 file、knowledgeType，以及可选 externalKey、title、serviceName、environment、requiredPermissions、allowedUserIds。externalKey 未传或为空时，服务端生成 upload-{UUID} 并在响应中返回；传入时沿用该 key 创建新版本。Swagger UI 地址为 /swagger-ui.html，file 参数提供浏览器本地文件选择控件。请求体不能设置 tenantId、userId、permissions、indexName。租户和用户从可信 Caller Context 获取。摄取者只能将 ACL user IDs 设置为同租户已 provision 用户；requiredPermissions 必须存在于非 privileged 权限目录。
+
+### 5.1 检索请求参数
+
+- includeGlobal 默认 false；仅在确实需要共享运维知识时显式传 true。
+- retrievalMode 可选 CHUNK（默认，返回证据片段）或 DOCUMENT（按 documentId + version 聚合文档）。
+- DOCUMENT 模式会扩大候选 Chunk 检索至 candidateK，再按文档聚合；每个文档包含匹配章节、代表性分数和可追溯 Chunk 引用。
+- topK 未传使用默认值；显式传入时必须在 1..maxTopK 范围内，0 或越界值返回参数错误。
 
 ## 6. Agent 行为规则
 

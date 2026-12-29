@@ -110,6 +110,7 @@ public class KnowledgeController {
     public Map<String,Object> search(@RequestBody KnowledgeSearchRequest request) {
         var caller = callers.current();
         permissions.require(caller, "OPS_KNOWLEDGE_READ");
-        return knowledge.search(caller, request.query(), request.serviceName(), request.topK());
+        return knowledge.search(caller, request.query(), request.serviceName(), request.topK(),
+                request.includeGlobal() != null && request.includeGlobal(), request.retrievalMode());
     }
 }

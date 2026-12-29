@@ -76,14 +76,20 @@ public class KnowledgeDocumentService {
     }
 
     public Map<String,Object> search(ToolExecutionContext caller, String query, String serviceName, Integer requestedTopK) {
+        return search(caller, query, serviceName, requestedTopK, false, "CHUNK");
+    }
+
+    public Map<String,Object> search(ToolExecutionContext caller, String query, String serviceName,
+            Integer requestedTopK, boolean includeGlobal, String requestedMode) {
         requireEnabled();
         if (query == null || query.isBlank() || query.length() > 2000)
             throw new IllegalArgumentException("Knowledge query must contain 1 to 2000 characters");
         if (serviceName == null || serviceName.isBlank()) throw new IllegalArgumentException("serviceName is required");
         caller.requireService(serviceName);
-        int topK = requestedTopK == null ? properties.getDefaultTopK()
-                : Math.max(1, Math.min(requestedTopK, properties.getMaxTopK()));
-        List<AllowedRow> candidates = jdbc.query("""
+        KnowledgeRetrievalMode mode = KnowledgeRetrievalMode.parse(requestedMode);
+        int topK = resolveTopK(requestedTopK, properties.getDefaultTopK(), properties.getMaxTopK());
+
+        String candidateSql = """
                 SELECT v.document_id,v.version,v.environment,v.service_name,
                        v.required_permissions_json,v.allowed_user_ids_json
                   FROM agent_knowledge_source s
@@ -91,9 +97,11 @@ public class KnowledgeDocumentService {
                     ON v.tenant_id=s.tenant_id AND v.document_id=s.document_id
                    AND v.version=s.current_version AND v.status='ACTIVE'
                  WHERE s.tenant_id=? AND v.environment=?
-                   AND (v.service_name IS NULL OR v.service_name='' OR v.service_name=?)
+                   AND """ + KnowledgeServiceScope.sqlPredicate(includeGlobal) + """
                  ORDER BY v.updated_at DESC LIMIT 501
-                """, (rs,n) -> new AllowedRow(rs.getString("document_id"), rs.getInt("version"),
+                """;
+        List<AllowedRow> candidates = jdbc.query(candidateSql,
+                (rs,n) -> new AllowedRow(rs.getString("document_id"), rs.getInt("version"),
                 rs.getString("environment"), rs.getString("service_name"),
                 parseList(rs.getString("required_permissions_json")), parseList(rs.getString("allowed_user_ids_json"))),
                 caller.tenantId(), caller.environment(), serviceName);
@@ -105,20 +113,55 @@ public class KnowledgeDocumentService {
                 .map(row -> new ElasticsearchKnowledgeIndex.AllowedDocument(row.documentId(), row.version())).toList();
         if (allowed.isEmpty()) {
             auditSearch(caller, query, 0);
-            return Map.of("query", query, "serviceName", serviceName, "retrieval", "hybrid-rrf", "candidateDocumentLimitReached", candidateDocumentLimitReached, "hits", List.of());
+            return searchResponse(query, serviceName, mode, includeGlobal, candidateDocumentLimitReached,
+                    List.of(), List.of());
         }
+
         List<Double> vector = embeddings.embed(query);
-        List<KnowledgeSearchHit> hits = index.search(caller.tenantId(), caller.environment(), serviceName, allowed, query, vector, topK);
-        List<Map<String,Object>> citations = new ArrayList<>();
-        for (int i = 0; i < hits.size(); i++) {
-            KnowledgeSearchHit hit = hits.get(i);
-            citations.add(Map.of("citationId", "K" + (i + 1), "title", hit.title(), "sourceUri", hit.sourceUri(),
-                    "sectionPath", hit.sectionPath(), "documentId", hit.documentId(),
-                    "documentVersion", hit.documentVersion(), "chunkId", hit.chunkId(),
-                    "excerpt", hit.content(), "score", hit.score()));
+        int retrievalLimit = mode == KnowledgeRetrievalMode.DOCUMENT
+                ? Math.max(topK, properties.getCandidateK()) : topK;
+        List<KnowledgeSearchHit> hits = index.search(caller.tenantId(), caller.environment(), serviceName,
+                includeGlobal, allowed, query, vector, retrievalLimit);
+
+        List<Map<String,Object>> chunkResults = new ArrayList<>();
+        List<Map<String,Object>> documentResults = List.of();
+        if (mode == KnowledgeRetrievalMode.CHUNK) {
+            for (int i = 0; i < hits.size(); i++) {
+                KnowledgeSearchHit hit = hits.get(i);
+                chunkResults.add(Map.of("citationId", "K" + (i + 1), "title", hit.title(), "sourceUri", hit.sourceUri(),
+                        "sectionPath", hit.sectionPath(), "documentId", hit.documentId(),
+                        "documentVersion", hit.documentVersion(), "chunkId", hit.chunkId(),
+                        "excerpt", hit.content(), "score", hit.score()));
+            }
+        } else {
+            documentResults = KnowledgeSearchResultAssembler.toDocuments(hits, topK);
         }
-        auditSearch(caller, query, citations.size());
-        return Map.of("query", query, "serviceName", serviceName, "retrieval", "hybrid-rrf", "candidateDocumentLimitReached", candidateDocumentLimitReached, "hits", citations);
+        int resultCount = mode == KnowledgeRetrievalMode.DOCUMENT ? documentResults.size() : chunkResults.size();
+        auditSearch(caller, query, resultCount);
+        return searchResponse(query, serviceName, mode, includeGlobal, candidateDocumentLimitReached,
+                chunkResults, documentResults);
+    }
+
+    static int resolveTopK(Integer requestedTopK, int defaultTopK, int maxTopK) {
+        int topK = requestedTopK == null ? defaultTopK : requestedTopK;
+        if (topK < 1 || topK > maxTopK)
+            throw new IllegalArgumentException("topK must be between 1 and " + maxTopK);
+        return topK;
+    }
+
+    private Map<String,Object> searchResponse(String query, String serviceName, KnowledgeRetrievalMode mode,
+            boolean includeGlobal, boolean candidateDocumentLimitReached, List<Map<String,Object>> hits,
+            List<Map<String,Object>> documents) {
+        Map<String,Object> response = new java.util.LinkedHashMap<>();
+        response.put("query", query);
+        response.put("serviceName", serviceName);
+        response.put("retrieval", "hybrid-rrf");
+        response.put("retrievalMode", mode.name());
+        response.put("includeGlobal", includeGlobal);
+        response.put("candidateDocumentLimitReached", candidateDocumentLimitReached);
+        response.put("hits", hits);
+        response.put("documents", documents);
+        return response;
     }
 
     public List<Map<String,Object>> list(ToolExecutionContext caller) {

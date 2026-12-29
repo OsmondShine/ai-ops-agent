@@ -73,10 +73,10 @@ public class ElasticsearchKnowledgeIndex {
     }
 
     public List<KnowledgeSearchHit> search(String tenantId, String environment, String serviceName,
-            List<AllowedDocument> allowedDocuments, String query, List<Double> vector, int topK) {
+            boolean includeGlobal, List<AllowedDocument> allowedDocuments, String query, List<Double> vector, int topK) {
         if (allowedDocuments.isEmpty()) return List.of();
         ensureIndex();
-        List<Object> filters = filters(tenantId, environment, serviceName, allowedDocuments);
+        List<Object> filters = filters(tenantId, environment, serviceName, includeGlobal, allowedDocuments);
         Map<String,Object> lexicalBody = Map.of("size", properties.getCandidateK(),
                 "_source", Map.of("excludes", List.of("embedding")),
                 "query", Map.of("bool", Map.of("filter", filters,
@@ -119,15 +119,12 @@ public class ElasticsearchKnowledgeIndex {
         } catch (HttpClientErrorException.NotFound ignored) { }
     }
 
-    private List<Object> filters(String tenantId, String environment, String serviceName, List<AllowedDocument> docs) {
+    private List<Object> filters(String tenantId, String environment, String serviceName,
+            boolean includeGlobal, List<AllowedDocument> docs) {
         List<Object> filters = new ArrayList<>();
         filters.add(Map.of("term", Map.of("tenant_id", tenantId)));
         filters.add(Map.of("term", Map.of("environment", environment)));
-        if (serviceName != null && !serviceName.isBlank()) {
-            filters.add(Map.of("bool", Map.of("should", List.of(
-                    Map.of("term", Map.of("service_name", serviceName)),
-                    Map.of("term", Map.of("service_name", ""))), "minimum_should_match", 1)));
-        }
+        filters.add(KnowledgeServiceScope.elasticsearchFilter(serviceName, includeGlobal));
         List<Object> versions = docs.stream().map(doc -> (Object) Map.of("bool", Map.of("filter", List.of(
                 Map.of("term", Map.of("document_id", doc.documentId())),
                 Map.of("term", Map.of("document_version", doc.version())))))).toList();
