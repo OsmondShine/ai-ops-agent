@@ -13,7 +13,10 @@ class KnowledgeSearchResultAssemblerTest {
         assertThat(docs).hasSize(1);
         assertThat(docs.get(0)).containsEntry("documentId","d1").containsEntry("documentVersion",1)
                 .containsEntry("score",0.03);
-        assertThat((List<?>)docs.get(0).get("matchedSections")).containsExactly("Cluster health","Shard recovery");
+        List<?> sections = (List<?>) docs.get(0).get("matchedSections");
+        assertThat(sections).hasSize(2);
+        assertThat(sections.get(0)).isEqualTo("Cluster health");
+        assertThat(sections.get(1)).isEqualTo("Shard recovery");
         assertThat((List<?>)docs.get(0).get("citations")).hasSize(2);
     }
     @Test void doesNotMergeDifferentVersions() {
