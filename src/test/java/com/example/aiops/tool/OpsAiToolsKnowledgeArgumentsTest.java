@@ -8,7 +8,8 @@ class OpsAiToolsKnowledgeArgumentsTest {
     @Test
     void acceptsOnlyBoundedKnowledgeSearchArguments() {
         assertThatCode(() -> tools.validateModelArguments("search_operational_knowledge",
-                Map.of("query", "gateway upstream 5xx", "serviceName", "gateway", "topK", 5))).doesNotThrowAnyException();
+                Map.of("query", "gateway upstream 5xx", "serviceName", "gateway", "topK", 5,
+                        "includeGlobal", true, "retrievalMode", "DOCUMENT"))).doesNotThrowAnyException();
         assertThatCode(() -> tools.validateModelArguments("search_operational_knowledge",
                 Map.of("query", "gateway upstream 5xx", "serviceName", "gateway"))).doesNotThrowAnyException();
     }
@@ -19,6 +20,15 @@ class OpsAiToolsKnowledgeArgumentsTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> tools.validateModelArguments("search_operational_knowledge",
                 Map.of("query", "x", "serviceName", "gateway", "topK", 99)))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+    @Test
+    void rejectsInvalidKnowledgeRetrievalOptions() {
+        assertThatThrownBy(() -> tools.validateModelArguments("search_operational_knowledge",
+                Map.of("query", "x", "serviceName", "gateway", "includeGlobal", "yes")))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> tools.validateModelArguments("search_operational_knowledge",
+                Map.of("query", "x", "serviceName", "gateway", "retrievalMode", "AUTO")))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 }

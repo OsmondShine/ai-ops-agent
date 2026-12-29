@@ -15,7 +15,7 @@ public class OpsAiTools {
             "query_service_metrics", Set.of("serviceName", "lookbackMinutes"),
             "analyze_http_traffic", Set.of("serviceName", "lookbackMinutes", "topN"),
             "search_service_logs", Set.of("serviceName", "keyword", "logType", "lookbackMinutes"),
-            "search_operational_knowledge", Set.of("query", "serviceName", "topK"));
+            "search_operational_knowledge", Set.of("query", "serviceName", "topK", "includeGlobal", "retrievalMode"));
 
     public Set<String> exposedToolNames() { return MODEL_TOOL_ARGUMENTS.keySet(); }
 
@@ -34,6 +34,15 @@ public class OpsAiTools {
                         || number.intValue() < 1 || number.intValue() > 10) {
                     throw new IllegalArgumentException("topK must be an integer from 1 to 10");
                 }
+            }
+            if (arguments.containsKey("includeGlobal") && !(arguments.get("includeGlobal") instanceof Boolean)) {
+                throw new IllegalArgumentException("includeGlobal must be boolean");
+            }
+            if (arguments.containsKey("retrievalMode")) {
+                if (!(arguments.get("retrievalMode") instanceof String mode)) {
+                    throw new IllegalArgumentException("retrievalMode must be a string");
+                }
+                com.example.aiops.knowledge.KnowledgeRetrievalMode.parse(mode);
             }
             return;
         }
@@ -151,16 +160,22 @@ public class OpsAiTools {
     @Tool(name = "search_operational_knowledge",
             description = "检索当前租户和权限范围内的运维手册、SOP、架构文档与历史故障复盘。"
                     + "适用于静态知识；当前指标、日志和集群状态必须调用实时工具。"
+                    + "默认只检索目标服务专属知识；只有需要共享知识时才设置 includeGlobal=true。"
+                    + "retrievalMode=DOCUMENT 按文档聚合，默认 CHUNK 返回证据片段。"
                     + "结果包含 citationId，最终回答必须只引用检索结果中真实返回的引用，例如 [K1]。")
     public Map<String, Object> searchOperationalKnowledge(
             @ToolParam(description = "要检索的知识问题或故障关键词，最多 2000 字") String query,
             @ToolParam(description = "目标微服务名称，例如 gateway") String serviceName,
             @ToolParam(description = "返回结果数量，1 到 10，默认 5", required = false) Integer topK,
+            @ToolParam(description = "是否同时检索 GLOBAL 共享知识，默认 false", required = false) Boolean includeGlobal,
+            @ToolParam(description = "检索模式：CHUNK 返回片段；DOCUMENT 按文档聚合，默认 CHUNK", required = false) String retrievalMode,
             ToolContext toolContext) {
         Map<String,Object> arguments = new java.util.LinkedHashMap<>();
         arguments.put("query", query);
         arguments.put("serviceName", serviceName);
         if (topK != null) arguments.put("topK", topK);
+        if (includeGlobal != null) arguments.put("includeGlobal", includeGlobal);
+        if (retrievalMode != null) arguments.put("retrievalMode", retrievalMode);
         return toolExecutor.execute("search_operational_knowledge", arguments,
                 ToolExecutionContext.from(toolContext.getContext()));
     }

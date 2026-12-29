@@ -119,6 +119,10 @@ export EMBEDDING_MAX_RETRIES=3
 - 大段文本长度上限与 overlap。
 - fenced code block 中的标题不会改变 section path。
 - Environment / Service / Permission / User ACL 正反例。
+- STRICT 与显式 GLOBAL 的 MySQL / Elasticsearch 服务范围过滤。
+- CHUNK / DOCUMENT 模式解析、文档版本聚合、章节与 Citation 保留。
+- topK 默认值、合法边界及 0 / 超上限拒绝。
+- Agent 模型参数白名单允许合法 includeGlobal / retrievalMode，并拒绝错误类型和未知模式。
 
 CI 仍运行完整 mvn clean verify。部署验收还必须在目标 Elasticsearch 版本和真实 Embedding Provider 上验证：
 - 首次自动创建向量索引与 mapping。
