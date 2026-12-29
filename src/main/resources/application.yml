@@ -167,6 +167,9 @@ ops:
     default-top-k: ${OPS_KNOWLEDGE_TOP_K:5}
     max-top-k: ${OPS_KNOWLEDGE_MAX_TOP_K:10}
     candidate-k: ${OPS_KNOWLEDGE_CANDIDATE_K:30}
+    # 相关性门槛：向量分支最低余弦相似度（0..1），词法分支最低 BM25 分；0 表示关闭该分支门槛
+    min-similarity: ${OPS_KNOWLEDGE_MIN_SIMILARITY:0.72}
+    min-lexical-score: ${OPS_KNOWLEDGE_MIN_LEXICAL_SCORE:2.5}
     embedding:
       # Bailian Singapore Workspace endpoint; replace YOUR_WORKSPACE_ID via EMBEDDING_BASE_URL.
       provider: ${EMBEDDING_PROVIDER:bailian}

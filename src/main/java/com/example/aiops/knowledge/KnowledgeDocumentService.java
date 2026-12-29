@@ -81,8 +81,7 @@ public class KnowledgeDocumentService {
             throw new IllegalArgumentException("Knowledge query must contain 1 to 2000 characters");
         if (serviceName == null || serviceName.isBlank()) throw new IllegalArgumentException("serviceName is required");
         caller.requireService(serviceName);
-        int topK = requestedTopK == null ? properties.getDefaultTopK()
-                : Math.max(1, Math.min(requestedTopK, properties.getMaxTopK()));
+        int topK = resolveTopK(requestedTopK, properties);
         List<AllowedRow> candidates = jdbc.query("""
                 SELECT v.document_id,v.version,v.environment,v.service_name,
                        v.required_permissions_json,v.allowed_user_ids_json
@@ -105,7 +104,7 @@ public class KnowledgeDocumentService {
                 .map(row -> new ElasticsearchKnowledgeIndex.AllowedDocument(row.documentId(), row.version())).toList();
         if (allowed.isEmpty()) {
             auditSearch(caller, query, 0);
-            return Map.of("query", query, "serviceName", serviceName, "retrieval", "hybrid-rrf", "candidateDocumentLimitReached", candidateDocumentLimitReached, "hits", List.of());
+            return searchResponse(query, serviceName, candidateDocumentLimitReached, List.of());
         }
         List<Double> vector = embeddings.embed(query);
         List<KnowledgeSearchHit> hits = index.search(caller.tenantId(), caller.environment(), serviceName, allowed, query, vector, topK);
@@ -118,7 +117,36 @@ public class KnowledgeDocumentService {
                     "excerpt", hit.content(), "score", hit.score()));
         }
         auditSearch(caller, query, citations.size());
-        return Map.of("query", query, "serviceName", serviceName, "retrieval", "hybrid-rrf", "candidateDocumentLimitReached", candidateDocumentLimitReached, "hits", citations);
+        return searchResponse(query, serviceName, candidateDocumentLimitReached, citations);
+    }
+
+    /**
+     * Explicit topK is validated instead of silently clamped: topK=0 or topK above maxTopK
+     * is a caller error (HTTP 400), consistent with the AI tool argument validation.
+     */
+    static int resolveTopK(Integer requestedTopK, KnowledgeProperties properties) {
+        if (requestedTopK == null) return properties.getDefaultTopK();
+        if (requestedTopK < 1 || requestedTopK > properties.getMaxTopK()) {
+            throw new IllegalArgumentException("topK must be between 1 and " + properties.getMaxTopK());
+        }
+        return requestedTopK;
+    }
+
+    Map<String,Object> searchResponse(String query, String serviceName,
+            boolean candidateDocumentLimitReached, List<Map<String,Object>> hits) {
+        Map<String,Object> body = new java.util.LinkedHashMap<>();
+        body.put("query", query);
+        body.put("serviceName", serviceName);
+        body.put("retrieval", "hybrid-rrf");
+        body.put("candidateDocumentLimitReached", candidateDocumentLimitReached);
+        body.put("matched", !hits.isEmpty());
+        if (hits.isEmpty()) {
+            body.put("note", "No knowledge chunk passed the relevance thresholds (minSimilarity="
+                    + properties.getMinSimilarity() + ", minLexicalScore=" + properties.getMinLexicalScore()
+                    + "); the knowledge base may not contain documents covering this query.");
+        }
+        body.put("hits", hits);
+        return body;
     }
 
     public List<Map<String,Object>> list(ToolExecutionContext caller) {

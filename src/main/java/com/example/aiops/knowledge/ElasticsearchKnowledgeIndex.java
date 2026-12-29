@@ -26,6 +26,14 @@ import tools.jackson.databind.json.JsonMapper;
 @Repository
 public class ElasticsearchKnowledgeIndex {
     private static final ParameterizedTypeReference<Map<String,Object>> MAP_TYPE = new ParameterizedTypeReference<>() {};
+    /**
+     * Share of query terms a chunk must match in the lexical branch. The index uses the
+     * standard analyzer (no IK plugin), so Chinese text is split into single characters and
+     * operator=or matches almost every chunk; 80% was calibrated on the local corpus
+     * (irrelevant queries such as "ES 故障排查" drop from 11 hits to 0 while real queries keep
+     * 2-12 hits).
+     */
+    static final String LEXICAL_MINIMUM_SHOULD_MATCH = "80%";
     private final RestClient client;
     private final KnowledgeProperties properties;
     private final JsonMapper json;
@@ -78,15 +86,18 @@ public class ElasticsearchKnowledgeIndex {
         ensureIndex();
         List<Object> filters = filters(tenantId, environment, serviceName, allowedDocuments);
         Map<String,Object> lexicalBody = Map.of("size", properties.getCandidateK(),
+                "min_score", properties.getMinLexicalScore(),
                 "_source", Map.of("excludes", List.of("embedding")),
                 "query", Map.of("bool", Map.of("filter", filters,
                         "must", List.of(Map.of("multi_match", Map.of("query", query,
                                 "fields", List.of("title^3", "content", "section_path"),
-                                "type", "best_fields", "operator", "or"))))));
+                                "type", "best_fields", "operator", "or",
+                                "minimum_should_match", LEXICAL_MINIMUM_SHOULD_MATCH))))));
         Map<String,Object> vectorBody = Map.of("size", properties.getCandidateK(),
                 "_source", Map.of("excludes", List.of("embedding")),
                 "knn", Map.of("field", "embedding", "query_vector", vector, "k", properties.getCandidateK(),
                         "num_candidates", Math.max(100, properties.getCandidateK() * 4),
+                        "similarity", properties.getMinSimilarity(),
                         "filter", Map.of("bool", Map.of("filter", filters))));
         List<Map<String,Object>> lexical = hits(client.post().uri("/{index}/_search", properties.getIndexName())
                 .headers(this::applyAuthentication).contentType(MediaType.APPLICATION_JSON).body(lexicalBody).retrieve().body(MAP_TYPE));

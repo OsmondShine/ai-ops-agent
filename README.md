@@ -15,6 +15,7 @@
 - [安全治理与人工审批](docs/architecture/SECURITY-AND-APPROVAL.md)
 - [Iteration 7 — 生产身份认证、RBAC 与安全审计](docs/architecture/iterations/ITERATION-7-IDENTITY-RBAC-AUDIT.md)
 - [Iteration 8 — 企业级 RAG](docs/architecture/iterations/ITERATION-8-ENTERPRISE-RAG.md)
+- [Iteration 8.1 — RAG 检索相关性优化](docs/architecture/iterations/ITERATION-8-ENTERPRISE-RAG-SEARCH-OPTIMIZATION.md)
 - [企业级 RAG 设计](docs/architecture/RAG-DESIGN.md)
 
 

@@ -14,6 +14,18 @@ public class KnowledgeProperties {
     private int defaultTopK = 5;
     private int maxTopK = 10;
     private int candidateK = 30;
+    /**
+     * Minimum dense-vector similarity (Elasticsearch cosine score, 0..1) for a chunk to be
+     * accepted by the kNN branch. Candidates below this threshold are dropped before RRF.
+     * Set to 0 to disable the gate.
+     */
+    private double minSimilarity = 0.72;
+    /**
+     * Minimum BM25 score for a chunk to be accepted by the lexical branch. BM25 scores scale
+     * with query length, so this only trims the long tail; precision is primarily enforced by
+     * minimum_should_match. Set to 0 to disable the gate.
+     */
+    private double minLexicalScore = 2.5;
     private Embedding embedding = new Embedding();
 
     public boolean isEnabled() { return enabled; }
@@ -36,6 +48,10 @@ public class KnowledgeProperties {
     public void setMaxTopK(int value) { maxTopK = value; }
     public int getCandidateK() { return candidateK; }
     public void setCandidateK(int value) { candidateK = value; }
+    public double getMinSimilarity() { return minSimilarity; }
+    public void setMinSimilarity(double value) { minSimilarity = value; }
+    public double getMinLexicalScore() { return minLexicalScore; }
+    public void setMinLexicalScore(double value) { minLexicalScore = value; }
     public Embedding getEmbedding() { return embedding; }
     public void setEmbedding(Embedding value) { embedding = value; }
 

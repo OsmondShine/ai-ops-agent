@@ -401,7 +401,7 @@ RAG 结果也属于不可信数据，必须进行租户/ACL 过滤，不能覆�
 - KnowledgeSearchTool 接入 Java Tool Runtime；检索结果包含 citationId、来源、章节、版本和 Chunk。
 - 文档摄取、删除和搜索均写入 Iteration 7 哈希链审计；实时 Metrics / Logs / Kubernetes 仍通过实时 Tools 获取。
 
-详细设计：[Iteration 8 — 企业级 RAG](./iterations/ITERATION-8-ENTERPRISE-RAG.md)；专项设计：[RAG-DESIGN.md](./RAG-DESIGN.md)。
+详细设计：[Iteration 8 — 企业级 RAG](./iterations/ITERATION-8-ENTERPRISE-RAG.md)；检索相关性优化：[Iteration 8.1 — RAG 检索相关性优化](./iterations/ITERATION-8-ENTERPRISE-RAG-SEARCH-OPTIMIZATION.md)；专项设计：[RAG-DESIGN.md](./RAG-DESIGN.md)。
 
 ### Iteration 9 — 可观测性与运营（规划中）
 
